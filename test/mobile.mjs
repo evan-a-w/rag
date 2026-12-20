@@ -63,14 +63,15 @@ async function files(p) {
   await p.tap("#help");
   await p.getByRole("button", { name: /^Files/ }).tap();
 }
-for (const sealed of [false, true])
+for (const [sealed, direct] of [[false, false], [true, false], [false, true]])
   test(
-    (sealed ? "encrypted relay" : "trusted backend") + " phone edits offline and syncs with desktop",
+    (direct ? "direct shared workbook" : sealed ? "encrypted relay" : "trusted backend") + " phone edits offline and syncs with desktop",
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), "rag-mobile-"));
       t.after(() => rm(root, { recursive: true, force: true }));
       const path = join(root, "shared.rag");
-      const server = await start({ relayFile: sealed ? path : null });
+      const server = await start({ relayFile: sealed ? path : null, direct });
+      if (direct) assert.equal(server.url, server.origin);
       t.after(server.close);
       const b = await (process.env.WEBKIT ? webkit : chromium).launch();
       t.after(() => b.close());

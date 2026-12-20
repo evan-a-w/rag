@@ -76,6 +76,15 @@ There are no individual accounts or per-device revocation. Stop each process
 with Ctrl-C. The default session loses its workbook on restart even with
 a stable token. Use persistent storage for real work.
 
+## Direct shared access
+
+On a trusted private network, set `RAG_DIRECT=1` to open the shared
+in-memory workbook at the bare origin. **Anyone who can reach this server
+can read and edit everything.** Restrict access to trusted peers. Use a
+dedicated HTTPS origin. This mode excludes persistence, relay and LSP.
+Save a snapshot before stopping the server. Leave the option unset for
+the usual private links.
+
 ## Encrypted relay
 
 To keep calculation and the passphrase on the clients, set
