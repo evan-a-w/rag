@@ -5,7 +5,7 @@ import { sample } from "../core/source.mjs";
 import { start } from "../backend/main.mjs";
 
 test("shared edits, local-only execution, source and encrypted recovery", async (t) => {
-  const service = await start({ mode: process.env.BACKEND });
+  const service = await start({ mode: process.env.BACKEND, withExample: true });
   t.after(service.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());

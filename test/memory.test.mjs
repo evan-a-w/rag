@@ -23,7 +23,8 @@ test("default servers are independent, ephemeral and need no database or key", a
   const a = (await left()).snapshot;
   const b = (await right()).snapshot;
   assert.notEqual(a[1], b[1]);
-  const { patch, next } = await change(a, [["rename", "orders", "Just this session"]]);
+  assert.deepEqual(a[4], [["sheet1", "Sheet1", 'let view = cells "Sheet" []', []]]);
+  const { patch, next } = await change(a, [["rename", "sheet1", "Just this session"]]);
   await left([patch]);
   assert.deepEqual((await left()).snapshot, next);
   assert.deepEqual((await right()).snapshot, b);

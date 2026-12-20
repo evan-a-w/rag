@@ -70,10 +70,11 @@ export async function createLog(path, password, book) {
 // macOS only supports whole-file locks here. The writer locks the log,
 // the snapshotter locks a stable sidecar across document replacements.
 // Closing the descriptor (including on process death) releases its lock.
-export async function openLog(path, password, book, role) {
+export async function openLog(path, password, book, role, onBatch) {
   const writer = role === "writer";
-  check(writer || role === "reader", "Unknown log role");
-  const file = await open(path, writer ? "a+" : "r+", 0o600);
+  const archive = role === "archive";
+  check(writer || role === "reader" || archive, "Unknown log role");
+  const file = await open(path, writer ? "a+" : archive ? "r" : "r+", 0o600);
   let readerLock;
   async function close() {
     try {
@@ -83,7 +84,7 @@ export async function openLog(path, password, book, role) {
     }
   }
   try {
-    if (!writer) readerLock = await open(path + ".reader.lock", "a+", 0o600);
+    if (!writer) readerLock = await open(path + "." + role + ".lock", "a+", 0o600);
     check(ext.tryLock((readerLock ?? file).fd), "An active " + role + " already owns this log");
     const prefix = await readAt(file, 0, prefixSize);
     check(prefix.subarray(0, magic.length).equals(magic), "Unknown Rag log format");
@@ -118,6 +119,7 @@ export async function openLog(path, password, book, role) {
         const record = await readFrame(file, key, prefix, cursor, boundary);
         if (!record) break;
         current = await append(current, record.value);
+        if (archive) await onBatch(record.value, current.state);
         cursor = record.next;
       }
       offset = cursor;

@@ -63,6 +63,7 @@
           npmDepsHash = "sha256-6rLMmWRJDFPY5B2LtVzNhz88L/oRSPGTU2+pAh6u+Uk=";
           npmFlags = [ "--ignore-scripts" ];
           nativeBuildInputs = [
+            pkgs.gitMinimal
             pkgs.makeWrapper
             pkgs.clang
           ];
@@ -85,7 +86,29 @@
             npm prune --offline --omit=dev --ignore-scripts
             app="$out/share/rag"
             mkdir -p "$app/vendor" "$out/bin"
-            cp -R backend core frontend storage node_modules package.json "$app/"
+            cp -R archive backend core frontend storage node_modules package.json "$app/"
+            cp ${
+              pkgs.writeText "rag-build.json" (
+                builtins.toJSON {
+                  rag = self.rev or "unversioned";
+                  source = self.narHash;
+                  lock = builtins.hashFile "sha256" ./flake.lock;
+                  stag = stag.rev or "local";
+                  sink = sink.rev or "local";
+                  stdlib = stdlib.rev or "local";
+                  web = web.rev or "local";
+                  inherit system;
+                }
+              )
+            } "$app/archive/build.json"
+            makeWrapper ${nodejs}/bin/node "$out/bin/rag-publish" \
+              --prefix PATH : ${
+                pkgs.lib.makeBinPath [
+                  pkgs.gitMinimal
+                  pkgs.openssh
+                ]
+              } \
+              --add-flags "$app/archive/git.mjs"
             cp -R vendor/{editor,web,offline.js} "$app/vendor/"
             makeWrapper ${nodejs}/bin/node "$out/bin/rag" --add-flags "$app/backend/main.mjs"
             makeWrapper ${nodejs}/bin/node "$out/bin/rag-snapshot" --add-flags "$app/storage/snapshot.mjs"

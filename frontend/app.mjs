@@ -501,6 +501,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 const login = $("unlock");
 async function initialise() {
+  const withExample = !!document.querySelector('meta[name="rag-example"]');
   try {
     device = await deviceStore();
   } catch {
@@ -532,6 +533,7 @@ async function initialise() {
           sealed = saved.sealed;
         }
         replica = await connect(token, null, {
+          withExample,
           sealed,
           password,
           saved,
@@ -550,7 +552,7 @@ async function initialise() {
     location.hash !== "#shared" || token,
     "Reopen the private link printed by the server to reconnect.",
   );
-  replica = await connect(token);
+  replica = await connect(token, null, { withExample });
   draw(active, true);
 }
 await run(initialise);

@@ -31,7 +31,7 @@ service can read and edit the workbook. Encryption protects the files on
 disk. The backend holds plaintext in memory and clients never need the key.
 
 Create the parent directories and key file first. A missing document starts
-with the sample workbook. Set `RAG_IMPORT` to a snapshot path for the first
+with a blank grid by default. Set `RAG_IMPORT` to a snapshot path for the first
 run to initialise a new destination from a copy with the same passphrase.
 To migrate a database from the old SQLite version, export a snapshot from
 its **Files** menu on that version and use the exported file here. Keep the

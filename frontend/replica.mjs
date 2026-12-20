@@ -1,7 +1,7 @@
 import { head, create, change, check, encode } from "../core/book.mjs";
 import { recover, checkpoint, append, maxPatches } from "../core/journal.mjs";
 import { compile, compute } from "../core/plan.mjs";
-import { example } from "../core/source.mjs";
+import { initialViews } from "../core/source.mjs";
 import { transport, Offline, Conflict } from "./sync.mjs";
 
 async function calculate(state) {
@@ -10,7 +10,7 @@ async function calculate(state) {
   return compute(state, calculate);
 }
 
-export async function connect(token, initial, { sealed = false, password, store, saved } = {}) {
+export async function connect(token, initial, { sealed = false, password, store, saved, withExample } = {}) {
   const link = token ? transport({ token, sealed, password }) : null;
   let journal,
     display,
@@ -56,7 +56,7 @@ export async function connect(token, initial, { sealed = false, password, store,
     const update = await link?.read();
     if (update) await receive(update);
     else {
-      const state = initial ?? (await create(example()));
+      const state = initial ?? (await create(initialViews(withExample)));
       const result = await calculate(state);
       const created = await link?.write(state, [], null);
       await publish(checkpoint(state), result, [], created?.version);
