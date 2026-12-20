@@ -12,9 +12,9 @@ default. Only use `{replace:true}` on an offline copy without a live log.
 ## Optional server storage
 
 With no `RAG_FILE`, the backend stays in memory. For persistence, use
-Node 24, a local filesystem with advisory locks and atomic rename, and a
-trusted machine. Run `make web` to install dependencies, including the native
-file locking library, and build the app. Keep the key outside the checkout and
+a trusted machine with a local filesystem supporting advisory locks and
+atomic rename. Run `nix build` in the checkout to package the server and
+snapshot reader. Keep the key outside the checkout and
 separate from the document. Set owner-only permissions. The key file
 contains the UTF-8 passphrase (at least 12 characters, no trailing
 whitespace). Back it up securely. Never put its contents on the command line.
@@ -22,7 +22,7 @@ whitespace). Back it up securely. Never put its contents on the command line.
 ```sh
 export RAG_FILE="$HOME/Documents/workbook.rag"
 export RAG_KEY_FILE="$HOME/.config/rag/workbook.rag-key"
-node backend/main.mjs
+./result/bin/rag
 ```
 
 Create the parent directories and key file first. A missing document starts
@@ -45,12 +45,12 @@ to disable the managed reader and run a reader independently with the same
 file and key environment variables. For example, in another terminal run
 
 ```sh
-RAG_SNAPSHOT_MS=10000 node storage/snapshot.mjs
+RAG_SNAPSHOT_MS=10000 ./result/bin/rag-snapshot
 ```
 
 A reader also flushes on graceful shutdown. If the reader stops, the server
 continues logging. For a guaranteed current, standalone document, stop the
-writer and reader, then run `node storage/snapshot.mjs --once`. Copy the
+writer and reader, then run `./result/bin/rag-snapshot --once`. Copy the
 resulting `.rag` to a new location. Copying a live document alone may miss
 recent edits. Restore a crash backup with the matching log. Never combine
 a document with an unrelated log.
