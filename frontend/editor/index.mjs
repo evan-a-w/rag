@@ -54,9 +54,11 @@ export function mount(element, value, { replica, id, jump, feedback }) {
         else show([], error.message);
         return;
       }
-      if (!replica.inspect) return;
+      const { issues } = analysis;
+      show(issues);
+      if (!replica.inspect || !analysis.rows.length) return;
       if (analysis.rows.length > languageNodeLimit) {
-        show([], "Workbook too large for Stag type checks");
+        show(issues, "Workbook too large for Stag type checks");
         return;
       }
       controller = new AbortController();
@@ -64,7 +66,7 @@ export function mount(element, value, { replica, id, jump, feedback }) {
       try {
         const result = await replica.inspect({ rows: analysis.rows }, signal);
         if (signal.aborted) return;
-        const markers = [];
+        const markers = [...issues];
         for (const d of result.diagnostics) {
           const x = analysis.origins.get(d.range.start.line);
           if (x) markers.push({ ...x, message: d.message });
@@ -74,7 +76,7 @@ export function mount(element, value, { replica, id, jump, feedback }) {
           result.diagnostics.length ? "Stag found issues elsewhere in this workbook" : "Stag checked",
         );
       } catch {
-        if (!signal.aborted) show([], "Stag unavailable · local checks only");
+        if (!signal.aborted) show(issues, "Stag unavailable · local checks only");
       }
     }, 250);
   }

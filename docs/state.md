@@ -152,7 +152,11 @@ file are outside this protection. This is not an audited secret manager.
 The format caps snapshots and transfers at 4 MiB and workbooks at 64 views.
 The editor supports 32 grids per view, 4,096 populated cells, 12,000 calculation instructions,
 addresses A1 through ZZZ9999999 and 1,000 operations in a batch. The
-calculator rejects missing references, cycles and excessively deep chains.
+calculator represents missing references, circular dependencies and invalid
+cell expressions as faults. Snapshots and diffs store the original expressions.
+Replaying them recalculates faults from the current bindings. Older clients can
+reject workbooks containing these formulas. Invalid layouts and excessively deep
+dependency chains still block publication.
 Computed values use Stag integer arithmetic. Use a new version before
 changing these semantics. Clients applying changes after compaction may
 need a new matching snapshot.

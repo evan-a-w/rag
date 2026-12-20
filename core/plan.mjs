@@ -1,6 +1,9 @@
 import { check, encode, limit } from "./book.mjs";
 import { parseView, parseEntry, moduleName, viewsOf } from "./source.mjs";
 
+export const isFault = (value) =>
+  Array.isArray(value) && value.length === 2 && value.every((part) => typeof part === "string");
+
 const key = (...parts) => JSON.stringify(parts);
 const inputKey = (view, name) => key(view, name);
 const position = (view, grid, ref) => key(view, grid, ref);
@@ -61,23 +64,26 @@ export function compileViews(sources, trace) {
     instructions.push([n, ...args]);
     return n;
   }
+  // Two strings encode a Stag Fault. Integers have exactly one element.
+  function fault(code, message) {
+    values.push([code, message.length > 200 ? message.slice(0, 199).toWellFormed() + "…" : message]);
+    return emit();
+  }
   function literal(value) {
     if (Array.isArray(value)) {
       const digits = value[0];
-      check(
-        digits.length <= 20 && BigInt.asIntN(64, BigInt(digits)) === BigInt(digits),
-        "Expected a signed 64-bit integer",
-      );
+      if (digits.length > 20 || BigInt.asIntN(64, BigInt(digits)) !== BigInt(digits))
+        return fault("#RANGE", "Expected a signed 64-bit integer");
       value = [String(BigInt(digits))];
     }
     values.push(value);
     return emit();
   }
-  function resolve(k, depth) {
+  function resolve(k, depth, missing) {
     if (cache.has(k)) return cache.get(k);
-    check(!visiting.has(k), "Circular reference");
+    if (visiting.has(k)) return fault("#CYCLE", "Circular reference");
     const entry = definitions.get(k) ?? cells.get(k);
-    check(entry, "Unknown binding or cell " + k);
+    if (!entry) return fault(...missing);
     visiting.add(k);
     const node = lower(entry.x, entry, depth + 1);
     visiting.delete(k);
@@ -97,20 +103,32 @@ export function compileViews(sources, trace) {
   }
   function lowerExpression(x, entry, depth) {
     check(depth < 128, "Dependency chain too deep");
+    if (x.fault) return fault(...x.fault);
     if ("literal" in x) return literal(x.literal);
     if ("input" in x) return literal(x.input);
     if (x.op) return emit(x.op, lower(x.a, entry, depth + 1), lower(x.b, entry, depth + 1));
-    if (x.name) return resolve(inputKey(entry.id, x.name), depth);
+    if (x.name)
+      return resolve(inputKey(entry.id, x.name), depth, ["#NAME", "Unknown binding " + x.name]);
     if (x.here || x.path) {
       const view = x.path ? modules.get(x.path[0]) : byId.get(entry.id);
-      check(view !== null, "Ambiguous view name " + x.path?.[0]);
-      check(view, "Unknown view " + x.path?.[0]);
-      if (x.path && /^[a-z_]/.test(x.member)) return resolve(inputKey(view.id, x.member), depth);
+      if (view === null) return fault("#REF", "Ambiguous view " + x.path[0]);
+      if (!view) return fault("#REF", "Unknown view " + x.path[0]);
+      if (x.path && /^[a-z_]/.test(x.member))
+        return resolve(inputKey(view.id, x.member), depth, [
+          "#NAME",
+          "Unknown binding " + x.path[0] + "." + x.member,
+        ]);
       const grid = x.path ? x.path[1] : entry.grid;
-      check(grid || view.grids.length === 1, "Specify the grid name in " + view.title);
-      return resolve(position(view.id, grid ?? view.grids[0], x.member ?? x.here), depth);
+      if (!grid && view.grids.length !== 1)
+        return fault("#REF", "Specify the grid name in " + view.title);
+      const target = grid ?? view.grids[0],
+        ref = x.member ?? x.here;
+      return resolve(position(view.id, target, ref), depth, [
+        "#REF",
+        "Unknown cell " + view.title + "." + target + "." + ref,
+      ]);
     }
-    return resolve(position(...x.ref), depth);
+    return resolve(position(...x.ref), depth, ["#REF", "Unknown cell " + x.ref.join(".")]);
   }
   for (const k of definitions.keys()) resolve(k, 0);
   const outputs = [...cells.keys()].map((k) => resolve(k, 0));
@@ -140,7 +158,7 @@ export async function compute(book, evaluate) {
   check(
     Array.isArray(values) &&
       values.length === indices.length &&
-      values.every((x) => typeof x === "string"),
+      values.every((x) => typeof x === "string" || isFault(x)),
     "Invalid calculation response",
   );
   const byKey = new Map(indices.map((k, i) => [k, values[i]]));
@@ -148,10 +166,11 @@ export async function compute(book, evaluate) {
   const result = {
     views,
     cells: cells.map((c, i) => {
-      const value = byKey.get(outputs[i]);
-      size += value.length;
+      const output = byKey.get(outputs[i]);
+      const [value, error] = Array.isArray(output) ? output : [output];
+      size += value.length + (error?.length ?? 0);
       check(size <= limit, "Calculated display exceeds 4 MiB");
-      return { ...c, value };
+      return error ? { ...c, value, error } : { ...c, value };
     }),
   };
   encode(result);

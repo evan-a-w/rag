@@ -65,6 +65,11 @@ export function render(root, cells, focus, choose, windows) {
         td.dataset.grid = grid;
         td.dataset.ref = ref;
         if (cell?.locked) td.classList.add("locked");
+        if (cell?.error) {
+          td.classList.add("fault");
+          td.title = cell.error;
+          td.setAttribute("aria-description", cell.error);
+        }
         if (/^-?\d+$/.test(cell?.value)) td.classList.add("number");
         const current = focus?.grid === grid && focus.ref === ref;
         td.tabIndex = current ? 0 : -1;

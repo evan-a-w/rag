@@ -19,6 +19,11 @@ test("editor maps bindings, references and diagnostics without modifying the boo
   assert.equal(origins.get(span.node).definition, 4);
   assert.equal(draft.slice(span.start, span.end), 'Int.add Orders.amount "secret"');
   assert.ok(!JSON.stringify(rows).includes("secret"));
+  const missing = editor.analyse("let bad = Int.add salary 2\n" + draft);
+  assert.equal(missing.issues[0].message, "Unknown binding salary");
+  assert.ok(!JSON.stringify(missing.rows).includes("salary"));
+  project(missing.rows);
+  assert.equal(missing.origins.get(missing.spans.find((x) => x.op === "Int.add").node).op, "Int.add");
   assert.throws(() => editor.analyse("let view = Orders."));
   assert.ok(editor.complete([]).includes("foo"));
   assert.deepEqual(book[4], example());
