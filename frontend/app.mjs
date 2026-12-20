@@ -252,11 +252,24 @@ $("grids").addEventListener("paste", (event) => {
     await commit(ops);
   });
 });
+const sourceShortcut = (e) => (e.altKey || e.metaKey || e.ctrlKey) && e.code === "KeyE";
+// Monaco handles Cmd+E as Find with Selection on macOS. Claim only the
+// source toggle during capture so other editor shortcuts still reach Monaco.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (editor.hidden || event.isComposing || !sourceShortcut(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) toggle();
+  },
+  { capture: true },
+);
 const commands = [
   {
     label: "View source",
     keys: "Alt E / Cmd E",
-    match: (e) => (e.altKey || e.metaKey || e.ctrlKey) && e.code === "KeyE",
+    match: sourceShortcut,
     action: toggle,
   },
   { label: "Files", keys: "Alt F", match: (e) => e.altKey && e.code === "KeyF", action: files },
@@ -283,10 +296,7 @@ document.addEventListener("keydown", (event) => {
   if (popup && popup !== $("shortcuts")) return;
   const command = commands.find((c) => c.match(event));
   if (!editor.hidden) {
-    if (command?.action === toggle) {
-      event.preventDefault();
-      if (!event.repeat) toggle();
-    } else if (event.key === "Escape" && !event.defaultPrevented) toggle();
+    if (event.key === "Escape" && !event.defaultPrevented) toggle();
     return;
   }
   if (event.defaultPrevented) return;

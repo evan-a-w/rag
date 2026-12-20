@@ -133,6 +133,9 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await replace("let view = unsupported");
   await p.waitForSelector("#feedback:not(:empty)");
   p.once("dialog", (d) => d.dismiss());
+  await p.keyboard.press("Meta+e");
+  assert.ok(await p.locator("aside").isVisible());
+  p.once("dialog", (d) => d.dismiss());
   await p.selectOption("#sourceView", "overview");
   assert.equal(await p.inputValue("#sourceView"), "orders");
   await p.click("#apply");
@@ -168,6 +171,13 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await p.getByRole("button", { name: "Rename Forecast" }).click();
   await p.waitForSelector("#views", { state: "hidden" });
   await p.keyboard.press("Meta+e");
+  for (const key of ["Meta+e", "Alt+e"]) {
+    assert.ok(await p.evaluate(() => document.activeElement.closest("#source") !== null));
+    await p.keyboard.press(key);
+    await p.locator("aside").waitFor({ state: "hidden" });
+    await p.keyboard.press(key);
+    await p.locator("aside").waitFor({ state: "visible" });
+  }
   const forecast = await p.inputValue("#sourceView");
   assert.equal(await p.locator("#sourceView option:checked").textContent(), "Forecast 2");
   await p.selectOption("#sourceView", "orders");
