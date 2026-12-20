@@ -17,42 +17,16 @@
     <script type="module" src="/frontend/app.mjs"></script>
   </head>
   <body>
-    <header>
-      <div class="brand">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2z" />
-          <circle cx="17.5" cy="17.5" r="4.5" /></svg
-        >Rag
-      </div>
-      <span id="mode"></span>
-      <div class="tools">
-        <button id="code">Source <kbd>⌘ E</kbd></button><button id="files">Files</button>
-      </div>
-    </header>
     <main>
-      <div class="top">
-        <nav aria-label="Views"></nav>
-        <button id="add" aria-label="Add view">＋</button>
-      </div>
       <div id="workspace">
         <section id="canvas">
-          <form id="bar">
-            <output id="ref">—</output><span>ƒx</span
-            ><input
-              id="entry"
-              spellcheck="false"
-              autocomplete="off"
-              aria-label="Cell value or formula"
-              disabled
-            /><button>Apply</button>
-          </form>
           <div id="grids"></div>
         </section>
         <aside hidden>
           <div class="heading">
             <strong>View source</strong><button id="close" aria-label="Close source">×</button>
           </div>
-          <input id="name" autocomplete="off" spellcheck="false" aria-label="View name" maxlength="80" />
+          <select id="sourceView" aria-label="Source file"></select>
           <div id="source"></div>
           <div id="feedback" role="status"></div>
           <div class="heading">
@@ -68,9 +42,57 @@
           <small id="identity"></small>
         </aside>
       </div>
-      <footer><span id="status" role="status">Opening…</span><span id="rev"></span></footer>
+      <footer>
+        <span id="status" role="status">Opening…</span><button id="help">? for help</button>
+      </footer>
     </main>
-    <dialog>
+    <dialog id="shortcuts" aria-labelledby="helpTitle">
+      <div class="heading">
+        <strong id="helpTitle">Keyboard shortcuts</strong
+        ><button aria-label="Close help" data-close>×</button>
+      </div>
+      <div id="commands"></div>
+      <p>Use the arrow keys to move, Delete to clear an editable cell and Esc to close a dialog.</p>
+    </dialog>
+    <dialog id="views" aria-labelledby="viewTitle">
+      <div class="heading">
+        <strong id="viewTitle">Views</strong><button aria-label="Close views" data-close>×</button>
+      </div>
+      <div id="choices"></div>
+      <hr />
+      <form id="newView">
+        <label for="name">New view</label>
+        <div class="actions">
+          <input id="name" required maxlength="80" autocomplete="off" placeholder="View name" /><button
+            class="primary"
+          >
+            Create
+          </button>
+        </div>
+      </form>
+      <p role="status"></p>
+    </dialog>
+    <dialog id="cell" aria-labelledby="ref">
+      <form id="editCell">
+        <div class="heading">
+          <strong id="ref"></strong><button type="button" aria-label="Close cell" data-close>×</button>
+        </div>
+        <input
+          id="entry"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Cell expression"
+          maxlength="8192"
+        />
+        <p id="hint"></p>
+        <p role="status"></p>
+        <div class="actions">
+          <button type="button" data-close>Cancel</button
+          ><button class="primary" id="saveCell">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="files" aria-label="Encrypted files">
       <form id="transfer">
         <div class="heading">
           <strong>Encrypted files</strong

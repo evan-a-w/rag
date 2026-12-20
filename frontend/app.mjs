@@ -8,22 +8,32 @@ import { check } from "../core/book.mjs";
 
 const $ = (id) => document.getElementById(id);
 const editor = document.querySelector("aside"),
-  dialog = document.querySelector("dialog");
+  dialog = $("files");
+const modal = () => document.querySelector("dialog[open]");
+const idle = () => editor.hidden && !modal();
+for (const button of document.querySelectorAll("[data-close]"))
+  button.onclick = () => {
+    if (!busy) button.closest("dialog").close();
+  };
+for (const box of document.querySelectorAll("dialog"))
+  box.oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
 const token = new URLSearchParams(location.hash.slice(1)).get("session");
 if (token) history.replaceState(null, "", location.pathname + "#shared");
-$("mode").textContent = token ? "Shared · backend" : "Local · in memory";
+
 let replica,
   active,
   focus,
   busy = false,
-  unsaved = false,
-  editing = false;
+  unsaved = false;
 let sourceEditor;
 const canvas = $("canvas");
 function hideEditor() {
   sourceEditor?.dispose();
   sourceEditor = undefined;
   editor.hidden = true;
+  $("help").hidden = false;
   canvas.inert = false;
 }
 const windows = new Map();
@@ -33,7 +43,7 @@ const selected = () => document.querySelector("td[aria-selected=true]");
 const raw = (grid, ref) => current()[3].find(([g, r]) => g === grid && r === ref)?.[2];
 
 function report(message, error = false) {
-  const el = dialog.open ? $("fileMessage") : $("status");
+  const el = modal()?.querySelector("[role=status]") ?? $("status");
   el.classList.toggle("error", error);
   el.textContent = message;
 }
@@ -49,16 +59,10 @@ async function run(action) {
   }
 }
 function choose(grid, ref, move = false, type = false, redraw = false) {
-  if (move && editing && !confirm("Discard this cell edit?")) {
-    $("entry").focus();
-    return;
-  }
   const [row, col] = coordinate(ref);
   windows.set(grid, [row - ((row - 1) % 10), col - ((col - 1) % 6)]);
   focus = { grid, ref };
-  editing = false;
   const cells = replica.display.cells.filter((c) => c.id === active);
-  const cell = cells.find((c) => c.grid === grid && c.ref === ref);
   const target =
     !redraw &&
     document.querySelector(`td[data-grid="${CSS.escape(grid)}"][data-ref="${CSS.escape(ref)}"]`);
@@ -73,12 +77,8 @@ function choose(grid, ref, move = false, type = false, redraw = false) {
     $("grids").replaceChildren(render(layout().root, cells, focus, choose, windows));
     document.querySelectorAll(".scroll").forEach((s, i) => (s.scrollLeft = offsets[i] || 0));
   }
-  $("ref").textContent = grid + " · " + ref;
-  $("entry").value = raw(grid, ref) ?? cell?.expression ?? cell?.value ?? "";
-  $("entry").disabled = !!cell?.locked;
-  $("bar").querySelector("button").disabled = !!cell?.locked;
   if (move) selected()?.focus();
-  if (type && !cell?.locked) $("entry").select();
+  if (type) edit();
 }
 function draw(id = active, move = false) {
   const next = replica.display.views.find((v) => v.id === id) ?? replica.display.views[0];
@@ -87,31 +87,13 @@ function draw(id = active, move = false) {
     windows.clear();
   }
   active = next.id;
-  const nav = document.querySelector("nav");
-  nav.replaceChildren(
-    ...replica.display.views.map((v) => {
-      const b = node("button", v.title);
-      b.setAttribute("aria-current", String(v.id === active));
-      b.onclick = () => {
-        if (!busy && discard()) {
-          hideEditor();
-          draw(v.id);
-        }
-      };
-      return b;
-    }),
-  );
+  canvas.setAttribute("aria-label", next.title);
   if (!focus || !next.grids.includes(focus.grid)) focus = { grid: next.grids[0], ref: "A1" };
-  editing = false;
   choose(focus.grid, focus.ref, move, false, true);
-  $("rev").textContent = "Revision " + replica.state[2];
-  report("Double-click a cell to edit · Enter expressions directly · Quote text");
+  report("");
 }
 function discardSafe() {
-  return (
-    !editing &&
-    (editor.hidden || (sourceEditor.getValue() === current()[2] && $("name").value === current()[1]))
-  );
+  return editor.hidden || sourceEditor.getValue() === current()[2];
 }
 function discard() {
   return discardSafe() || confirm("Discard the unfinished edit?");
@@ -119,34 +101,44 @@ function discard() {
 function toggle() {
   if (!replica || busy) return;
   if (!editor.hidden) {
-    if (discard()) hideEditor();
+    if (discard()) {
+      hideEditor();
+      selected()?.focus();
+    }
     return;
-  }
-  if (editing) {
-    if (!discard()) return;
-    choose(focus.grid, focus.ref);
   }
   canvas.inert = true;
   editor.hidden = false;
+  $("help").hidden = true;
   sourceEditor = mount($("source"), current()[2], {
     replica,
     id: active,
     feedback: $("feedback"),
     jump({ id, offset }) {
-      if (busy || !discard()) return;
-      hideEditor();
-      draw(id);
-      toggle();
+      if (!switchSource(id)) return;
       const pos = sourceEditor.getModel().getPositionAt(offset);
       sourceEditor.setPosition(pos);
       sourceEditor.revealPositionInCenter(pos);
     },
   });
-  $("name").value = current()[1];
+  $("sourceView").replaceChildren(
+    ...replica.display.views.map((v) => new Option(v.title, v.id, false, v.id === active)),
+  );
   $("identity").textContent =
     "Module: " + (moduleName(current()[1]) ?? "use a simple name") + " · ID: " + active;
   sourceEditor.focus();
 }
+function switchSource(id) {
+  if (busy || !discard()) {
+    $("sourceView").value = active;
+    return false;
+  }
+  hideEditor();
+  draw(id);
+  toggle();
+  return true;
+}
+$("sourceView").onchange = () => switchSource($("sourceView").value);
 async function commit(ops, id = active) {
   document.querySelector("main").inert = true;
   try {
@@ -155,36 +147,93 @@ async function commit(ops, id = active) {
     document.querySelector("main").inert = false;
   }
   unsaved = true;
+  modal()?.close();
   hideEditor();
   draw(id, true);
 }
-$("code").onclick = toggle;
 $("close").onclick = toggle;
-$("apply").onclick = () =>
-  run(() =>
-    commit([
-      ["rename", active, $("name").value],
-      ["source", active, sourceEditor.getValue()],
-    ]),
-  );
+$("apply").onclick = () => run(() => commit([["source", active, sourceEditor.getValue()]]));
 $("remove").onclick = () =>
   run(async () => {
     if (confirm("Remove this view and its inputs?")) await commit([["remove", active]]);
   });
-$("add").onclick = () =>
-  run(async () => {
-    if (!discard()) return;
-    const name = prompt("View name", "Sheet " + (replica.state[4].length + 1));
-    if (!name) return;
-    const id = crypto.randomUUID();
-    await commit([["add", id, name, blank]], id);
-  });
-$("entry").oninput = () => (editing = true);
-const cellOp = (ref, value) => ["cell", active, focus.grid, ref, value];
-$("bar").onsubmit = (event) => {
+function views() {
+  const box = $("views");
+  $("choices").replaceChildren(
+    ...replica.display.views.map((v) => {
+      const row = node("div"),
+        open = node("button"),
+        rename = node("button", "Rename");
+      open.append(node("span", v.title));
+      open.setAttribute("aria-current", String(v.id === active));
+      open.onclick = () => {
+        if (!busy) {
+          box.close();
+          draw(v.id, true);
+        }
+      };
+      rename.setAttribute("aria-label", "Rename " + v.title);
+      rename.onclick = () =>
+        run(async () => {
+          const title = prompt("View name", v.title);
+          if (title && title !== v.title) await commit([["rename", v.id, title]]);
+        });
+      row.append(open, rename);
+      return row;
+    }),
+  );
+  $("newView").reset();
+  box.showModal();
+  report("");
+  box.querySelector("[aria-current=true]").focus();
+}
+$("choices").onkeydown = (event) => {
+  if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
   event.preventDefault();
-  if (!editor.hidden || $("entry").disabled || !editing) return;
-  run(() => commit([cellOp(focus.ref, $("entry").value)]));
+  const row = event.target.closest("button").parentElement;
+  const next = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+  if (next) next.firstElementChild.focus();
+  else if (event.key === "ArrowDown") $("name").focus();
+};
+$("newView").onsubmit = (event) => {
+  event.preventDefault();
+  const id = crypto.randomUUID();
+  run(() => commit([["add", id, $("name").value, blank]], id));
+};
+const cellOp = (ref, value) => ["cell", active, focus.grid, ref, value];
+const currentCell = () =>
+  replica.display.cells.find((c) => c.id === active && c.grid === focus.grid && c.ref === focus.ref);
+function edit() {
+  const { grid, ref } = focus;
+  const cell = currentCell();
+  $("ref").textContent = grid + " · " + ref;
+  const entry = $("entry");
+  entry.defaultValue = raw(grid, ref) ?? cell?.expression ?? cell?.value ?? "";
+  entry.value = entry.defaultValue;
+  entry.readOnly = !!cell?.locked;
+  $("saveCell").textContent = entry.readOnly ? "Open source" : "Save";
+  $("hint").textContent = entry.readOnly
+    ? "This cell is defined in the view source."
+    : 'Enter an expression, such as Int.add 2 3 or "Hello".';
+  $("cell").showModal();
+  report("");
+  entry.focus();
+  entry.select();
+}
+$("editCell").onsubmit = (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const entry = $("entry");
+  if (entry.readOnly) {
+    $("cell").close();
+    toggle();
+    return;
+  }
+  if (entry.value === entry.defaultValue) {
+    $("cell").close();
+    return;
+  }
+  run(() => commit([cellOp(focus.ref, entry.value)]));
 };
 $("grids").addEventListener("paste", (event) => {
   if (!editor.hidden || busy) return;
@@ -203,21 +252,57 @@ $("grids").addEventListener("paste", (event) => {
     await commit(ops);
   });
 });
+const commands = [
+  {
+    label: "View source",
+    keys: "Alt E / Cmd E",
+    match: (e) => (e.altKey || e.metaKey || e.ctrlKey) && e.code === "KeyE",
+    action: toggle,
+  },
+  { label: "Files", keys: "Alt F", match: (e) => e.altKey && e.code === "KeyF", action: files },
+  { label: "Edit cell", keys: "E", match: (e) => plain(e) && e.key === "e", action: edit },
+  { label: "Change or create view", keys: "V", match: (e) => plain(e) && e.key === "v", action: views },
+];
+const plain = (e) => !e.altKey && !e.metaKey && !e.ctrlKey;
+function help() {
+  if (!busy && replica && idle()) $("shortcuts").showModal();
+}
+$("help").onclick = help;
+for (const command of commands) {
+  const button = node("button", command.label);
+  button.append(node("kbd", command.keys));
+  button.onclick = () => {
+    $("shortcuts").close();
+    command.action();
+  };
+  $("commands").append(button);
+}
 document.addEventListener("keydown", (event) => {
-  if (busy || dialog.open || !replica) return;
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e") {
-    event.preventDefault();
-    toggle();
+  if (busy || !replica || event.isComposing) return;
+  const popup = modal();
+  if (popup && popup !== $("shortcuts")) return;
+  const command = commands.find((c) => c.match(event));
+  if (!editor.hidden) {
+    if (command?.action === toggle) {
+      event.preventDefault();
+      if (!event.repeat) toggle();
+    } else if (event.key === "Escape" && !event.defaultPrevented) toggle();
     return;
   }
   if (event.defaultPrevented) return;
-  if (event.key === "Escape" && !editor.hidden) return toggle();
-  if (!editor.hidden) return;
-  if (event.target === $("entry") && event.key === "Escape") {
-    editing = false;
-    return choose(focus.grid, focus.ref, true);
+  if (command) {
+    event.preventDefault();
+    if (event.repeat) return;
+    popup?.close();
+    command.action();
+    return;
   }
-  if (event.target.tagName !== "TD" || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (plain(event) && event.key === "?") {
+    event.preventDefault();
+    if (!event.repeat) $("shortcuts").open ? $("shortcuts").close() : help();
+    return;
+  }
+  if (popup || !plain(event) || event.target.tagName !== "TD") return;
   const dirs = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   if (Object.hasOwn(dirs, event.key)) {
     event.preventDefault();
@@ -228,23 +313,14 @@ document.addEventListener("keydown", (event) => {
       column(Math.max(1, Math.min(18278, c + dc))) + Math.max(1, Math.min(9999999, r + dr)),
       true,
     );
-  } else if (!$("entry").disabled) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      $("entry").select();
-    } else if (["Backspace", "Delete"].includes(event.key)) run(() => commit([cellOp(focus.ref, "")]));
-    else if (event.key.length === 1) {
-      event.preventDefault();
-      $("entry").focus();
-      $("entry").value = event.key;
-      editing = true;
-    }
-  }
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    edit();
+  } else if (["Backspace", "Delete"].includes(event.key) && !currentCell()?.locked)
+    run(() => commit([cellOp(focus.ref, "")]));
 });
 
-$("files").onclick = () => {
-  if (busy || !replica) return;
-  if (!editor.hidden || editing) return report("Apply or cancel edits before opening files", true);
+function files() {
   $("fileMessage").textContent = "";
   $("delta").disabled = !replica.dirty;
   $("checkpoint").textContent =
@@ -252,7 +328,7 @@ $("files").onclick = () => {
     replica.since +
     ". Apply them to a matching copy. Snapshots open in local mode.";
   dialog.showModal();
-};
+}
 $("dismiss").onclick = () => dialog.close();
 dialog.onclose = () => $("transfer").reset();
 $("transfer").onsubmit = (event) => {
@@ -298,7 +374,11 @@ $("transfer").onsubmit = (event) => {
   });
 };
 window.addEventListener("beforeunload", (event) => {
-  if ((!token && unsaved) || editing || (!editor.hidden && !discardSafe())) {
+  if (
+    (!token && unsaved) ||
+    ($("cell").open && $("entry").value !== $("entry").defaultValue) ||
+    (!editor.hidden && !discardSafe())
+  ) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -309,23 +389,12 @@ await run(async () => {
     "Reopen the private link printed by the server to reconnect.",
   );
   replica = await connect(token);
-  draw();
+  draw(active, true);
 });
 if (token)
   setInterval(() => {
-    if (
-      !replica ||
-      busy ||
-      !editor.hidden ||
-      dialog.open ||
-      editing ||
-      document.activeElement === $("entry")
-    )
-      return;
+    if (!replica || busy || !idle()) return;
     run(async () => {
-      if (
-        await replica.refresh(() => editor.hidden && !editing && document.activeElement !== $("entry"))
-      )
-        draw(active, document.activeElement?.tagName === "TD");
+      if (await replica.refresh(idle)) draw(active, document.activeElement?.tagName === "TD");
     });
   }, 1500);

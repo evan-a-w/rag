@@ -27,6 +27,7 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   const cell = (page, ref) => page.locator('td[aria-label="' + ref + '"]');
   const edit = async (page, ref, value) => {
     await cell(page, ref).click();
+    await page.keyboard.press("e");
     await page.fill("#entry", value);
     await page.press("#entry", "Enter");
   };
@@ -37,22 +38,28 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
     );
   const a = await open(service.url),
     b = await open(service.url);
-  await b.getByText("Overview", { exact: true }).click();
+  await b.keyboard.press("v");
+  await b.keyboard.press("ArrowDown");
+  await b.keyboard.press("Enter");
   await edit(a, "Invoice B2", "100");
   await wait(a, "Invoice D2", "300");
   await wait(b, "Totals B1", "300");
   await edit(b, "Totals B2", "Int.add Orders.amount Orders.Invoice.B2");
   await wait(b, "Totals B2", "400");
-  await a.waitForFunction(() => document.getElementById("rev").textContent === "Revision 2");
+  await a.keyboard.press("v");
+  await a.getByRole("button", { name: "Overview", exact: true }).click();
+  await wait(a, "Totals B2", "400");
+  await a.keyboard.press("v");
+  await a.getByRole("button", { name: "Orders", exact: true }).click();
   await edit(a, "Invoice C2", "Int.add 1 3");
   await wait(b, "Totals B2", "500");
   assert.equal((await fetch(service.origin + "/sync")).status, 401);
   assert.equal((await fetch(service.origin + "/language", { method: "POST" })).status, 401);
-  await b.click("#code");
+  await b.keyboard.press("Alt+e");
   await b.keyboard.press("Control+End");
   for (let i = 0; i < 5; i++) await b.keyboard.press("ArrowLeft");
   await b.keyboard.press("F12");
-  await b.waitForFunction(() => document.querySelector("#name").value === "Orders");
+  await b.waitForFunction(() => document.querySelector("#sourceView").value === "orders");
   if (process.env.RAG_LSP) {
     await b.getByText("Stag checked", { exact: true }).waitFor();
     await b.locator("#source .view-lines").getByText("price", { exact: true }).nth(1).hover();
@@ -75,14 +82,26 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   assert.equal(await cell(p, "Invoice D2").textContent(), "36");
   const calls = [];
   p.on("request", (r) => calls.push(r.url()));
+  assert.equal(await p.locator("header,nav,#bar").count(), 0);
+  await p.keyboard.press("?");
+  await p.locator("#shortcuts[open]").waitFor();
+  await p.getByRole("button", { name: /Edit cell/ }).click();
+  assert.equal(await p.locator("#entry").isEditable(), false);
+  await p.keyboard.press("Escape");
   await cell(p, "Invoice B2").dblclick();
   assert.equal(await p.evaluate(() => document.activeElement.id), "entry");
+  await p.fill("#entry", "e");
+  await p.keyboard.type("v?");
+  assert.equal(await p.inputValue("#entry"), "ev?");
+  await p.press("#entry", "Enter");
+  await p.waitForSelector("#cell .error");
+  assert.equal(await p.inputValue("#entry"), "ev?");
   await p.press("#entry", "Escape");
   await edit(p, "Invoice A3", "Int.add price count");
   await wait(p, "Invoice A3", "15");
   const password = "a long test passphrase";
   async function save(kind) {
-    await p.click("#files");
+    await p.keyboard.press("Alt+f");
     await p.fill("#password", password);
     await p.fill("#confirm", password);
     const download = p.waitForEvent("download");
@@ -94,18 +113,18 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await wait(p, "Invoice A3", "19");
   const changes = await save("changes");
   async function load(path) {
-    await p.click("#files");
+    await p.keyboard.press("Alt+f");
     await p.fill("#password", password);
     await p.setInputFiles("#file", path);
     await p.click('button[value="open"]');
-    await p.waitForSelector("dialog", { state: "hidden" });
+    await p.waitForSelector("#files", { state: "hidden" });
   }
   p.once("dialog", (d) => d.accept());
   await load(snap);
   await wait(p, "Invoice A3", "15");
   await load(changes);
   await wait(p, "Invoice A3", "19");
-  await p.click("#code");
+  await p.keyboard.press("Alt+e");
   async function replace(source) {
     await p.keyboard.press("Control+a");
     await p.keyboard.insertText(source);
@@ -113,6 +132,9 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await p.waitForSelector("#source .view-lines .view-line span span");
   await replace("let view = unsupported");
   await p.waitForSelector("#feedback:not(:empty)");
+  p.once("dialog", (d) => d.dismiss());
+  await p.selectOption("#sourceView", "overview");
+  assert.equal(await p.inputValue("#sourceView"), "orders");
   await p.click("#apply");
   await p.waitForSelector("#status.error");
   assert.equal(await cell(p, "Invoice D2").textContent(), "84");
@@ -127,8 +149,9 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await wait(p, "Invoice D2", "19");
   await edit(p, "Notes A2", '"☘ café"');
   await wait(p, "Notes A2", "☘ café");
-  p.once("dialog", (d) => d.accept("Forecast"));
-  await p.click("#add");
+  await p.keyboard.press("v");
+  await p.fill("#name", "Forecast");
+  await p.press("#name", "Enter");
   await cell(p, "Sheet A1").click();
   await p.evaluate(() => {
     const data = new DataTransfer();
@@ -140,11 +163,16 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await wait(p, "Sheet C1", "9");
   await edit(p, "Sheet B2", "true");
   await wait(p, "Sheet B2", "true");
-  await p.keyboard.press("Control+e");
-  await p.fill("#name", "Forecast 2");
-  await p.click("#apply");
-  await p.getByText("Forecast 2", { exact: true }).waitFor();
-  await p.click("#code");
+  await p.keyboard.press("v");
+  p.once("dialog", (d) => d.accept("Forecast 2"));
+  await p.getByRole("button", { name: "Rename Forecast" }).click();
+  await p.waitForSelector("#views", { state: "hidden" });
+  await p.keyboard.press("Meta+e");
+  const forecast = await p.inputValue("#sourceView");
+  assert.equal(await p.locator("#sourceView option:checked").textContent(), "Forecast 2");
+  await p.selectOption("#sourceView", "orders");
+  await p.waitForSelector('td[aria-label="Invoice A3"]');
+  await p.selectOption("#sourceView", forecast);
   p.once("dialog", (d) => d.accept());
   await p.click("#remove");
   await wait(p, "Invoice A3", "19");
