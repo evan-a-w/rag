@@ -13,8 +13,8 @@ default. Only use `{replace:true}` on an offline copy without a live log.
 
 With no `RAG_FILE`, the backend stays in memory. For persistence, use
 Node 24, a local filesystem with advisory locks and atomic rename, and a
-trusted machine. Run `npm ci --ignore-scripts` to install the native file
-locking library, then `make web`. Keep the key outside the checkout and
+trusted machine. Run `make web` to install dependencies, including the native
+file locking library, and build the app. Keep the key outside the checkout and
 separate from the document. Set owner-only permissions. The key file
 contains the UTF-8 passphrase (at least 12 characters, no trailing
 whitespace). Back it up securely. Never put its contents on the command line.

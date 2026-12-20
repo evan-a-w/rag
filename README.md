@@ -16,8 +16,12 @@ test -d ../sink || git clone https://github.com/evan-a-w/sink.git ../sink
 test -d ../stag-stdlib || git clone https://github.com/evan-a-w/stag-stdlib.git ../stag-stdlib
 test -d ../stag-web || git clone https://github.com/evan-a-w/stag-web.git ../stag-web
 (cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
-nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c sh -ec 'npm ci --ignore-scripts && make serve'
+nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c make serve
 ```
+
+The web build runs `npm ci --ignore-scripts` automatically on first use,
+when `package.json` or `package-lock.json` changes, or after you remove
+`node_modules`. After pulling updates, just run `make serve` again.
 
 Open **http://127.0.0.1:8080** for an in-memory local workbook. To run a
 shared workbook open the private link printed by the server in two tabs.
@@ -182,7 +186,6 @@ Use sibling checkouts as above. Tests use Node 24. Run
 make check
 make test
 nix develop ../stag -c make native
-npm ci --ignore-scripts
 make web
 npm test
 npx playwright install chromium
