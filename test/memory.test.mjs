@@ -29,8 +29,9 @@ test("default servers are independent, ephemeral and need no database or key", a
   assert.deepEqual((await right()).snapshot, b);
 });
 
-test("direct sharing is opt-in and limited to ephemeral workbooks", async (t) => {
-  await assert.rejects(start({ direct: true, relayFile: "book.rag" }), /in-memory/);
+test("direct sharing is opt-in and excludes relay and LSP", async (t) => {
+  await assert.rejects(start({ direct: true, relayFile: "book.rag" }), /relay or LSP/);
+  await assert.rejects(start({ direct: true, lsp: "stag" }), /relay or LSP/);
   for (const direct of [false, true]) {
     const server = await start({ direct, lsp: null });
     t.after(server.close);

@@ -79,11 +79,13 @@ a stable token. Use persistent storage for real work.
 ## Direct shared access
 
 On a trusted private network, set `RAG_DIRECT=1` to open the shared
-in-memory workbook at the bare origin. **Anyone who can reach this server
+workbook at the bare origin. **Anyone who can reach this server
 can read and edit everything.** Restrict access to trusted peers. Use a
-dedicated HTTPS origin. This mode excludes persistence, relay and LSP.
-Save a snapshot before stopping the server. Leave the option unset for
-the usual private links.
+dedicated HTTPS origin. For [encrypted storage](state.md), also set
+`RAG_FILE` and `RAG_KEY_FILE`. Clients need no key or passphrase. The
+server computes in memory and persists edits before acknowledging them.
+Without a file, stopping the server clears the workbook. Direct mode excludes
+relay and LSP. Leave `RAG_DIRECT` unset for the usual private links.
 
 ## Encrypted relay
 

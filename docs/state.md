@@ -25,6 +25,11 @@ export RAG_KEY_FILE="$HOME/.config/rag/workbook.rag-key"
 ./result/bin/rag
 ```
 
+For a shared workbook at the bare URL, also set `RAG_DIRECT=1` before
+starting. Only use this on a trusted network. Anyone who can reach the
+service can read and edit the workbook. Encryption protects the files on
+disk. The backend holds plaintext in memory and clients never need the key.
+
 Create the parent directories and key file first. A missing document starts
 with the sample workbook. Set `RAG_IMPORT` to a snapshot path for the first
 run to initialise a new destination from a copy with the same passphrase.
@@ -48,8 +53,8 @@ file and key environment variables. For example, in another terminal run
 RAG_SNAPSHOT_MS=10000 ./result/bin/rag-snapshot
 ```
 
-A reader also flushes on graceful shutdown. If the reader stops, the server
-continues logging. For a guaranteed current, standalone document, stop the
+A reader also flushes on graceful shutdown. If the managed reader exits unexpectedly, the server
+continues logging and restarts the reader after five seconds. For a guaranteed current, standalone document, stop the
 writer and reader, then run `./result/bin/rag-snapshot --once`. Copy the
 resulting `.rag` to a new location. Copying a live document alone may miss
 recent edits. Restore a crash backup with the matching log. Never combine
