@@ -326,3 +326,169 @@ hr {
     order: -1;
   }
 }
+#touchBar,
+#syncState:empty,
+#status:empty {
+  display: none;
+}
+#syncState {
+  color: #874019;
+  font-weight: 600;
+}
+#files .actions,
+#cell .actions {
+  flex-wrap: wrap;
+}
+#keep {
+  display: inline;
+  width: auto;
+  margin: 0 6px 0 0;
+}
+#keepLabel {
+  display: block;
+  margin-bottom: 16px;
+}
+#useServer {
+  white-space: normal;
+  margin: 8px 0;
+  color: #943529;
+}
+#clearCell {
+  margin-right: auto;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  main {
+    margin: 0 auto;
+    width: 100%;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      calc(84px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .vbox,
+  .hbox {
+    gap: 10px;
+  }
+  .grid > .heading {
+    padding: 2px 6px 2px 12px;
+    gap: 1px;
+  }
+  .grid strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grid button,
+  dialog button,
+  aside > .heading button,
+  footer button,
+  #matches [role="option"] {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+  .grid button {
+    font-size: 18px;
+  }
+  td {
+    height: 42px;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  table {
+    min-width: 532px;
+  }
+  td {
+    padding: 4px 5px;
+  }
+  th:first-child {
+    width: 40px;
+  }
+  footer {
+    position: fixed;
+    inset: auto 0 0;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+    background: white;
+    box-shadow: 0 -1px 8px #15332a1a;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  #touchBar {
+    display: flex;
+    gap: 8px;
+    flex: 1 1 60%;
+    min-width: 0;
+  }
+  #touchView {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 50%;
+    min-width: 0;
+  }
+  #touchEdit {
+    background: var(--accent);
+    color: white;
+    border: 0;
+  }
+  #syncState,
+  #status {
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+  #help {
+    padding: 4px 8px;
+  }
+  dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: none;
+    border-radius: 18px 18px 0 0;
+    max-height: 90dvh;
+    padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+  dialog input,
+  aside select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  dialog .actions {
+    flex-wrap: wrap;
+  }
+  #entry {
+    font-size: 16px;
+  }
+  body:has(aside:not([hidden])) {
+    overflow: hidden;
+  }
+  aside:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+    padding: max(6px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    overflow: auto;
+  }
+  #source {
+    flex: 1;
+    min-height: 120px;
+  }
+  aside > select {
+    margin: 6px 0;
+  }
+  aside > p,
+  aside > small {
+    display: none;
+  }
+  body:has(aside:not([hidden])) #touchBar {
+    display: none;
+  }
+  body:has(aside:not([hidden])) footer {
+    z-index: 5;
+    padding: 0;
+  }
+}

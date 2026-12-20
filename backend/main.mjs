@@ -9,16 +9,33 @@ import { create, limit } from "../core/book.mjs";
 import { session } from "../core/session.mjs";
 import { example } from "../core/source.mjs";
 
+import { relay } from "./relay.mjs";
 import { assets } from "../frontend/assets.mjs";
 
-export async function start({ port = 0, mode = "js", disk, lsp = process.env.RAG_LSP } = {}) {
-  const worker = calculator(mode);
-  const token = randomBytes(32).toString("hex");
+export async function start({
+  port = 0,
+  mode = "js",
+  disk,
+  lsp = process.env.RAG_LSP,
+  publicOrigin,
+  relayFile,
+  token = randomBytes(32).toString("hex"),
+} = {}) {
+  if (
+    publicOrigin &&
+    (new URL(publicOrigin).origin !== publicOrigin || !publicOrigin.startsWith("https://"))
+  )
+    throw new Error("RAG_ORIGIN must be an HTTPS origin without a path");
+  if (!/^[a-f0-9]{64}$/.test(token))
+    throw new Error("Expected a random 32-byte session key in lowercase hex");
+  if (relayFile && disk) throw new Error("Choose only one storage mode");
+  const worker = relayFile ? null : calculator(mode);
   let authority;
   try {
-    authority = await session(disk?.book ?? (await create(example())), worker.evaluate, disk?.save);
+    if (!relayFile)
+      authority = await session(disk?.book ?? (await create(example())), worker.evaluate, disk?.save);
   } catch (err) {
-    worker.close();
+    worker?.close();
     await disk?.close();
     throw err;
   }
@@ -41,12 +58,18 @@ export async function start({ port = 0, mode = "js", disk, lsp = process.env.RAG
     };
     try {
       if (
-        "http://" + req.headers.host !== origin ||
+        req.headers.host !== new URL(origin).host ||
         (req.headers.origin && req.headers.origin !== origin)
       )
         return send(403);
+      if (req.url === "/relay") {
+        if (!relayFile) return send(404);
+        if (req.headers.authorization !== "Bearer " + token) return send(401);
+        return await relay(relayFile, req, res, send);
+      }
       const language = req.url === "/language";
       if (req.url === "/sync" || language) {
+        if (relayFile) return send(404);
         if (req.headers.authorization !== "Bearer " + token) return send(401);
         let update;
         if (lsp) res.setHeader("x-rag-language", "stag");
@@ -78,33 +101,44 @@ export async function start({ port = 0, mode = "js", disk, lsp = process.env.RAG
         if (update === null) return send(204);
         return send(200, JSON.stringify(update), "application/json");
       }
-      const file = req.url === "/" ? "frontend/index.html" : req.url.slice(1);
+      const file =
+        req.url === "/"
+          ? "frontend/index.html"
+          : req.url === "/offline.js"
+            ? "vendor/offline.js"
+            : req.url.slice(1);
       if (req.method !== "GET" || !assets.has(file)) return send(404);
-      const mime =
-        file.endsWith(".mjs") || file.endsWith(".js")
-          ? "text/javascript"
-          : file.endsWith(".css")
-            ? "text/css"
-            : "text/html";
+      const mime = file.endsWith(".png")
+        ? "image/png"
+        : file.endsWith(".webmanifest")
+          ? "application/manifest+json"
+          : file.endsWith(".mjs") || file.endsWith(".js")
+            ? "text/javascript"
+            : file.endsWith(".css")
+              ? "text/css"
+              : "text/html";
       const content = await readFile(new URL("../" + file, import.meta.url));
       send(200, mime === "text/html" ? content.toString().replace("rag-imports", nonce) : content, mime);
     } catch (err) {
       if (req.url === "/language") return send(503, "Stag language server unavailable");
       if (req.url !== "/sync") return send(500, "Unable to load application");
-      send(409, err instanceof SyntaxError || err.code ? "Could not apply changes" : err.message);
+      send(
+        err.code ? 503 : 409,
+        err instanceof SyntaxError || err.code ? "Could not apply changes" : err.message,
+      );
     }
   });
   const close = () => {
     server.close();
     server.closeAllConnections();
-    worker.close();
+    worker?.close();
     return disk?.close();
   };
   try {
     server.listen(port, "127.0.0.1");
     await once(server, "listening");
-    origin = "http://127.0.0.1:" + server.address().port;
-    return { origin, url: origin + "/#session=" + token, close };
+    origin = publicOrigin ?? "http://127.0.0.1:" + server.address().port;
+    return { origin, url: origin + (relayFile ? "/#relay=" : "/#session=") + token, close };
   } catch (error) {
     await close();
     throw error;
@@ -114,6 +148,11 @@ export async function start({ port = 0, mode = "js", disk, lsp = process.env.RAG
 if (import.meta.main) {
   let disk,
     managed = false;
+  if (
+    process.env.RAG_RELAY_FILE &&
+    (process.env.RAG_FILE || process.env.RAG_KEY_FILE || process.env.RAG_IMPORT)
+  )
+    throw new Error("Relay mode cannot use server decryption or imports");
   if (process.env.RAG_IMPORT && !process.env.RAG_FILE)
     throw new Error("RAG_IMPORT needs a new RAG_FILE");
   if (process.env.RAG_FILE) {
@@ -127,6 +166,11 @@ if (import.meta.main) {
   const service = await start({
     port: Number(process.env.PORT ?? 8080),
     mode: process.env.BACKEND,
+    relayFile: process.env.RAG_RELAY_FILE,
+    publicOrigin: process.env.RAG_ORIGIN,
+    token: process.env.RAG_SESSION_FILE
+      ? (await readFile(process.env.RAG_SESSION_FILE, "utf8")).trim()
+      : undefined,
     disk,
   });
   console.log("Shared workbook (keep link private)", service.url);

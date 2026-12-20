@@ -1,3 +1,5 @@
+import { mobile } from "./mobile.mjs";
+import { deviceStore } from "./device.mjs";
 import { quickOpen } from "./quick-open.mjs";
 import { mount } from "../vendor/editor/editor.js";
 import { isSnapshot } from "../core/schema.mjs";
@@ -20,7 +22,16 @@ for (const box of document.querySelectorAll("dialog"))
   box.oncancel = (e) => {
     if (busy) e.preventDefault();
   };
-const token = new URLSearchParams(location.hash.slice(1)).get("session");
+const params = new URLSearchParams(location.hash.slice(1));
+let sealed = params.has("relay"),
+  token = params.get(sealed ? "relay" : "session"),
+  device;
+let offlineUnavailable = !("serviceWorker" in navigator);
+if (!offlineUnavailable)
+  navigator.serviceWorker.register("/offline.js").catch(() => {
+    offlineUnavailable = true;
+    if (replica) syncStatus();
+  });
 if (token) history.replaceState(null, "", location.pathname + "#shared");
 
 let replica,
@@ -57,6 +68,7 @@ async function run(action) {
     report(err.message, true);
   } finally {
     busy = false;
+    if (replica) syncStatus();
   }
 }
 function choose(grid, ref, move = false, type = false, redraw = false) {
@@ -88,6 +100,7 @@ function draw(id = active, move = false) {
     windows.clear();
   }
   active = next.id;
+  $("touchView").textContent = next.title + " ▾";
   canvas.setAttribute("aria-label", next.title);
   if (!focus || !next.grids.includes(focus.grid)) focus = { grid: next.grids[0], ref: "A1" };
   choose(focus.grid, focus.ref, move, false, true);
@@ -216,6 +229,7 @@ function edit() {
   entry.defaultValue = raw(grid, ref) ?? cell?.expression ?? cell?.value ?? "";
   entry.value = entry.defaultValue;
   entry.readOnly = !!cell?.locked;
+  $("clearCell").hidden = entry.readOnly;
   $("saveCell").textContent = entry.readOnly ? "Open source" : "Save";
   $("hint").textContent = entry.readOnly
     ? "This cell is defined in the view source."
@@ -225,6 +239,10 @@ function edit() {
   entry.focus();
   entry.select();
 }
+$("clearCell").onclick = () => {
+  $("entry").value = "";
+  $("entry").focus();
+};
 $("editCell").onsubmit = (event) => {
   event.preventDefault();
   if (busy) return;
@@ -344,7 +362,74 @@ document.addEventListener("keydown", (event) => {
     run(() => commit([cellOp(focus.ref, "")]));
 });
 
+mobile({ grids: $("grids"), choose, edit, views, ready: () => !!replica && !busy && idle() });
+function syncStatus() {
+  const waiting = replica.pending;
+  $("syncState").textContent = [
+    offlineUnavailable ? "Offline startup unavailable" : "",
+    replica.problem,
+    waiting ? waiting + " unsynced · " + (replica.remembered ? "saved here" : "keep tab open") : "",
+    replica.conflicted ? "Open Files to resolve" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+$("join").onclick = () =>
+  run(async () => {
+    const value = prompt("Paste the private link from this Rag server");
+    if (!value) return;
+    const link = new URL(value);
+    check(
+      link.origin === location.origin && /^#(session|relay)=[0-9a-f]{64}$/.test(link.hash),
+      "Use a private link from this origin",
+    );
+    if (replica.pending && !replica.remembered)
+      throw new Error("Save or sync pending edits before switching");
+    location.hash = link.hash;
+    location.reload();
+  });
+$("remember").onclick = () =>
+  run(async () => {
+    const pass = $("password").value;
+    check(pass === $("confirm").value, "Passphrases must match");
+    check(device && !device.saved, "A device copy already exists. Open it from the home page first.");
+    await replica.remember(device, pass);
+    dialog.close();
+    report("Encrypted offline copy enabled");
+  });
+$("forget").onclick = () =>
+  run(async () => {
+    if (!confirm("Remove the encrypted device copy? Keep this tab open until any pending edits sync."))
+      return;
+    await replica.forget();
+    dialog.close();
+    report("Device copy removed");
+  });
+$("useServer").onclick = () =>
+  run(async () => {
+    if (
+      !confirm(
+        "Discard local edits and load the server version? Save a separate snapshot first to keep your changes.",
+      )
+    )
+      return;
+    await replica.useServer();
+    dialog.close();
+    draw();
+  });
 function files() {
+  $("remember").hidden = !device || device.saved;
+  $("forget").hidden = !replica.remembered;
+  $("useServer").hidden = !replica.pending;
+  $("deviceInfo").textContent = replica.pending
+    ? "Pending changes stay on this device. Save a separate snapshot before replacing them."
+    : replica.remembered
+      ? "Encrypted device copy enabled."
+      : device?.saved
+        ? "Another copy is saved here. Open the home page to unlock it."
+        : device
+          ? "Enter the passphrase twice to enable offline storage."
+          : "Device storage unavailable.";
   $("fileMessage").textContent = "";
   $("delta").disabled = !replica.dirty;
   $("checkpoint").textContent =
@@ -371,6 +456,7 @@ $("transfer").onsubmit = (event) => {
       if (isSnapshot(value)) {
         check(!token, "Open snapshots from the local workbook URL without the session link");
         if (!confirm("Replace the current local workbook?")) return;
+        check(!replica.remembered, "Forget the current device copy before replacing this workbook");
         replica = await connect(null, value);
         unsaved = false;
         active = null;
@@ -399,7 +485,7 @@ $("transfer").onsubmit = (event) => {
 };
 window.addEventListener("beforeunload", (event) => {
   if (
-    (!token && unsaved) ||
+    (!replica?.remembered && ((!token && unsaved) || replica?.pending)) ||
     ($("cell").open && $("entry").value !== $("entry").defaultValue) ||
     (!editor.hidden && !discardSafe())
   ) {
@@ -407,18 +493,81 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = true;
   }
 });
-await run(async () => {
+const login = $("unlock");
+async function initialise() {
+  try {
+    device = await deviceStore();
+  } catch {
+    device = null;
+  }
+  const resume = location.hash !== "#local" && !token && device?.saved;
+  if (sealed || resume) {
+    $("loginInfo").textContent = resume
+      ? "Open the encrypted copy on this device."
+      : "Use the same passphrase on all devices. The first device creates the workbook. Keep a backup of your passphrase.";
+    $("repeatLabel").hidden = !!resume;
+    $("keepLabel").hidden = !!resume || !device || device.saved;
+    login.oncancel = (event) => event.preventDefault();
+    $("localOnly").onclick = () => {
+      if (busy) return;
+      location.replace(location.origin + "/#local");
+      location.reload();
+    };
+    $("login").onsubmit = (event) => {
+      event.preventDefault();
+      run(async () => {
+        const password = $("secret").value;
+        if (!resume) check(password === $("repeatSecret").value, "Passphrases must match");
+        const saved = resume ? await device.load(password) : null;
+        if (saved) {
+          token = saved.token;
+          sealed = saved.sealed;
+        }
+        replica = await connect(token, null, {
+          sealed,
+          password,
+          saved,
+          store: resume || ($("keep").checked && !device?.saved) ? device : null,
+        });
+        login.close();
+        $("login").reset();
+        draw(active, true);
+        if (token) setTimeout(refresh, 0);
+      });
+    };
+    login.showModal();
+    return;
+  }
   check(
     location.hash !== "#shared" || token,
     "Reopen the private link printed by the server to reconnect.",
   );
   replica = await connect(token);
   draw(active, true);
-});
-if (token)
-  setInterval(() => {
-    if (!replica || busy || !idle()) return;
-    run(async () => {
-      if (await replica.refresh(idle)) draw(active, document.activeElement?.tagName === "TD");
+}
+await run(initialise);
+// Waiting on a poll must not swallow a tap or keystroke. Reserve the UI
+// only while installing the response, and ignore replies to stale requests.
+let polling = false;
+async function refresh() {
+  if (polling || !replica || !token || busy || !idle() || document.hidden) return;
+  polling = true;
+  let reserved = false;
+  try {
+    const changed = await replica.refresh(() => {
+      if (!idle() || busy) return false;
+      reserved = busy = true;
+      return true;
     });
-  }, 1500);
+    if (changed) draw(active, document.activeElement?.tagName === "TD");
+  } catch (error) {
+    if (idle()) report(error.message, true);
+  } finally {
+    if (reserved) busy = false;
+    polling = false;
+    syncStatus();
+  }
+}
+setInterval(refresh, 2500);
+window.addEventListener("online", refresh);
+document.addEventListener("visibilitychange", refresh);

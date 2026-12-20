@@ -32,6 +32,7 @@ local-web: deps node_modules/.rag-installed
 	mkdir -p vendor/web
 	cp $(STAG_WEB)/web/browser-host.mjs vendor/web/
 	$(STAG_BUILD) compile local_engine --target=js -o frontend/local/engine.mjs
+	node frontend/assets.mjs --worker
 
 static: local-web
 	node frontend/assets.mjs

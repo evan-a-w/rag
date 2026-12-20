@@ -2,7 +2,9 @@
 
 Rag is a programmable spreadsheet built around Stag and Sink. A workbook
 contains named views. Each view has layout source and editable grids.
-You can calculate in the browser or share one backend between tabs.
+You can calculate in the browser or share one backend across devices.
+See [phone setup and NetBird access](docs/mobile.md) for HTTPS, offline editing,
+and an optional encrypted relay.
 
 ## Quick start on Apple Silicon or Linux
 
@@ -28,7 +30,8 @@ shared workbook open the private link printed by the server in two tabs.
 Anyone with that link and access to the server can read and change the
 whole workbook. Reopen the original private link after a reload. Stop with
 Ctrl-C. Save a snapshot before closing. Persistence is opt-in. Each
-server gets a fresh workbook unless you supply `RAG_FILE`. Encrypted
+server gets a fresh workbook unless you supply `RAG_FILE` or use the
+[encrypted relay](docs/mobile.md). Encrypted
 downloads work independently of server storage.
 
 The first compiler build can take a
@@ -202,6 +205,7 @@ make web
 npm test
 npx playwright install chromium
 npm run browser
+npm run mobile
 ```
 
 The test target runs the interpreter and JavaScript suites. Native tests
