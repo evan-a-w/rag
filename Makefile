@@ -22,8 +22,12 @@ test: deps
 example: deps
 	$(STAG_BUILD) exec example
 
+node_modules/.rag-installed: package.json package-lock.json
+	npm ci --ignore-scripts
+	touch $@
+
 .PHONY: web local-web static serve worker-native
-local-web: deps
+local-web: deps node_modules/.rag-installed
 	STAG_ROOT="$(STAG_ROOT)" node frontend/editor/build.mjs
 	mkdir -p vendor/web
 	cp $(STAG_WEB)/web/browser-host.mjs vendor/web/
