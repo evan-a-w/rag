@@ -1,0 +1,11 @@
+let process = Calc.Engine.create ()
+
+let loop (_ : unit) =
+  match read_line () with
+  | None -> ()
+  | Some line ->
+    print_endline (process line);
+    flush ();
+    loop ()
+
+let main = loop ()

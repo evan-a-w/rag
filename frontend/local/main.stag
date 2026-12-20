@@ -1,0 +1,3 @@
+external register : (string -> string) -> unit = "ragRegister" [@@js]
+
+let main = register (Calc.Engine.create ())

@@ -1,7 +1,8 @@
 # Rag
 
-Rag is a programmable spreadsheet built around Stag and Sink. This first
-release provides reactive formulas, a sparse grid and a terminal example.
+Rag is a programmable spreadsheet built around Stag and Sink. A workbook
+contains named views. Each view has layout source and editable grids.
+You can calculate in the browser or share one backend between tabs.
 
 ## Quick start on Apple Silicon or Linux
 
@@ -12,15 +13,87 @@ reuse sibling clones from Vision if you already have them.
 export NIX_CONFIG='experimental-features = nix-command flakes'
 test -d ../stag || git clone https://github.com/evan-a-w/stag.git ../stag
 test -d ../sink || git clone https://github.com/evan-a-w/sink.git ../sink
+test -d ../stag-stdlib || git clone https://github.com/evan-a-w/stag-stdlib.git ../stag-stdlib
+test -d ../stag-web || git clone https://github.com/evan-a-w/stag-web.git ../stag-web
 (cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
-nix shell nixpkgs#gnumake -c make example
+nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c make serve
 ```
 
-The example only needs Stag and Sink. The first compiler build can take a
+Open **http://127.0.0.1:8080** for an in-memory local workbook. To run a
+shared workbook open the private link printed by the server in two tabs.
+Anyone with that link and access to the server can read and change the
+whole workbook. Reopen the original private link after a reload. Stop with
+Ctrl-C. Save a snapshot before closing. Persistence is opt-in. No database or key is needed to run Rag. Each
+server gets a fresh, independent workbook unless you supply `RAG_FILE`.
+Encrypted downloads work with or without a database.
+
+The first compiler build can take a
 while. Tested on Linux with Stag `355ac33a` and Sink `805a1bf`. The compiler
 flake supports Apple Silicon. On Intel Macs use a Linux VM.
 
-## Try the first sheet
+## Try the web editor
+
+Change B2 in Invoice to 5. Switch to Overview and see the subtotal change
+to 15. Try `=Int.add B2 C2` in an empty Invoice cell. Prefix literal text
+with an apostrophe to prevent formula or number parsing. Use arrow keys
+to navigate, Enter or double click to edit, Escape to cancel, and Delete to
+clear. Paste a tab-separated rectangle as a single atomic edit.
+
+Use **+** for a new view. **Source** (Cmd/Ctrl+E) opens the editor. Try
+
+```ocaml
+let price = input 12
+let quantity = input 3
+let total = Int.mul price quantity
+let view = hbox [
+  cells "Invoice" [("A1", price); ("B1", quantity); ("C1", total)];
+  cells "Notes" []
+]
+```
+
+Use `cell "orders" "Invoice" "D2"` for a cross-view reference. The source
+panel shows the stable view ID. Entered values override input defaults at
+their grid and address. Clear an override to restore its default. Cells
+defined by formulas are read-only. Clear entered cells before deleting their
+grid or replacing them with source formulas. An invalid change leaves the
+previous workbook intact.
+
+The live editor parses a **limited subset** in [core/source.mjs](core/source.mjs).
+It accepts text, signed 64-bit integers, `input`, names, `Int.add`, `Int.sub`,
+`Int.mul`, `Int.div`, cell references, `hbox`, `vbox` and `cells`. The Stag
+calculator builds a Sink graph, reusing nodes for value-only changes.
+The editor never runs arbitrary code. Full Stag syntax, typed user functions
+and diagnostics depend on an embeddable compiler. The compiled macro below
+is a separate path for trusted Stag files.
+
+## Save and replicate
+
+1. Choose **Files → Save snapshot** with a strong unique passphrase. Verify
+   the download and keep a separate copy of the passphrase.
+2. Make more edits and choose **Save changes**. Each changes file covers the
+   complete interval since the snapshot. After history compaction, save a new
+   snapshot. A changes file alone cannot restore the workbook.
+3. On another machine, open a local workbook. In **Files**, enter the
+   passphrase, choose the snapshot and click **Open file**. Repeat with
+   the latest matching changes file. Diverged histories are rejected.
+   A shared session accepts matching changes, keeping its own identity.
+
+The server keeps state in memory unless configured for [encrypted disk
+storage](docs/state.md). Browser files and the optional SQLite database
+are encrypted at rest. The running app sees plaintext. Use test data until
+the design has had security review. There is no protection against a
+compromised host or replacing a complete file with an old authentic copy.
+
+## Deployment options
+
+With Node 24 and Make available, `make web` builds browser and JS worker
+modules. Run `node backend/main.mjs` with `BACKEND=js` (default),
+`BACKEND=interpreted` or `BACKEND=native`. Build the native worker with
+`nix develop ../stag -c make worker-native`. Node hosts loopback HTTP and
+storage in all three cases. For browser-only hosting, run `make static` and
+serve just `dist/` at the root of a trusted HTTPS or localhost origin.
+
+## Terminal example and compiled Stag macro
 
 Run `make example` after the setup below. Enter `A1=5` to change the price,
 then `B1=10` to change the quantity. The total in C1 changes from 36 to 15
@@ -48,28 +121,34 @@ converts to and from text at the display and editing boundary.
 Use canonical uppercase addresses such as A1 or AA10. Each populated
 address is declared once. Edits to missing or calculated cells return
 errors. Call `Sink.Incr.State.stabilize` after a batch of input changes.
-Only inputs change at runtime. Source edits currently require rebuilding.
+For this compiled path only inputs change at runtime. Rebuild after editing the Stag file.
 
-The initial formula subset includes literals, names, named function calls,
+The macro's formula subset includes literals, names, named function calls,
 tuples, constructors and simple matches. Define pure helper functions outside
 the block. Bindings are ordered and unannotated. The names `input`, `view`
-and the prefix `__rag_` are reserved. The web editor, persistence and
-multi-view layout are future work.
+and the prefix `__rag_` are reserved.
 
 ## Development
 
-Keep the [Stag compiler](https://github.com/evan-a-w/stag) in a sibling
-directory named `stag` and [Sink](https://github.com/evan-a-w/sink) in
-`../sink`. From the Rag root, build the compiler once and
-check the project with
+[core/](core) holds the workbook format, reducer, journal, view planning,
+Stag calculator and macro library. [frontend/](frontend) contains the editor,
+grid and replica. [backend/](backend) owns the loopback server and worker.
+[storage/](storage) handles encrypted files and SQLite.
+
+Use sibling checkouts as above. Tests use Node 24. Run
 
 ```sh
 (cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
 make check
 make test
 nix develop ../stag -c make native
+make web
+npm ci --ignore-scripts
+npm test
+npx playwright install chromium
+npm run browser
 ```
 
 The test target runs the interpreter and JavaScript suites. Native tests
 require Clang. Make stages the Sink sources in ignored `vendor/sink/`.
-Set `SINK` to override `../sink/sink` and `STAG_BUILD` to use an existing stag-build executable elsewhere.
+Override `SINK`, `STDLIB`, `STAG_WEB` or `STAG_BUILD` for alternate checkouts.
