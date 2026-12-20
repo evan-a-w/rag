@@ -1,0 +1,64 @@
+module I = Sink.Incr
+
+include%apply.(Rag.Formula.define "sheet") (struct
+  let a = input 3
+  let b = Int.add a 3
+  let c = Int.mul a b
+  let view = (a, c)
+end)
+
+let%expect_test "edit an input without rebuilding the sheet" =
+  let state = I.State.create () in
+  match sheet state with
+  | a, c ->
+    let out = I.Observer.create c in
+    let show (_ : unit) =
+      I.State.stabilize state;
+      print_endline (Int.to_string (I.Observer.value_exn out))
+    in
+    show ();
+    I.Var.set a 4;
+    show ();
+    I.Observer.disallow_future_use out;
+    [%expect {|
+    18
+    28
+  |}]
+
+include%apply.(Rag.Formula.define "choose") (struct
+  let use_left = input true
+  let left = input 2
+  let right = input 7
+
+  let selected =
+    match use_left with
+    | true -> left
+    | false -> right
+
+  let result = match selected with left -> Int.add left 1
+  let view = (use_left, left, right, result)
+end)
+
+let%expect_test "only read active branches and respect shadowing" =
+  let state = I.State.create () in
+  match choose state with
+  | use_left, left, right, result ->
+    let output = I.Observer.create result in
+    I.Observer.on_update_exn
+      output
+      (fun v -> print_endline (Int.to_string (I.Value.get_exn v)));
+    I.State.stabilize state;
+    I.Var.set right 10;
+    I.State.stabilize state;
+    I.Var.set use_left false;
+    I.State.stabilize state;
+    I.Var.set left 9;
+    I.State.stabilize state;
+    I.Var.set right 12;
+    I.State.stabilize state;
+    I.Observer.disallow_future_use output;
+    [%expect {|
+      3
+      11
+      13
+    |}]

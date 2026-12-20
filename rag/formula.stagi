@@ -1,0 +1,1 @@
+val define : string -> list[Stag.Toplevel.t] -> list[Stag.Toplevel.t]

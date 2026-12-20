@@ -1,0 +1,92 @@
+module I = Sink.Incr
+
+module H = Core.Hashtbl
+
+module S = Core.String
+
+type cell = {display : I.t[string]; set : option[string -> bool]}
+type t = H.t[string, cell]
+type error = Missing | Read_only | Invalid_value
+
+(* Canonical A1 notation. Stop before a multiply could overflow. *)
+let address s =
+  let n = S.length s in
+  let scan start first last offset base =
+    let loop i value =
+      match Int.equal i n with
+      | true -> (value, i)
+      | false ->
+        let code = Core.Char.code (S.get s i) in
+        match
+          (Int.ge code (Core.Char.code first),
+           Int.le code (Core.Char.code last))
+        with
+        | true, true ->
+          (let digit = Int.add offset (Int.sub code (Core.Char.code first)) in
+           match
+             Int.gt value (Int.div (Int.sub Core.Int.max_value digit) base)
+           with
+           | true -> (0, i)
+           | false -> loop (Int.add i 1) (Int.add (Int.mul base value) digit))
+        | _ -> (value, i)
+    in
+    loop start 0
+  in
+  match scan 0 'A' 'Z' 1 26 with
+  | 0, _ -> None
+  | col, start ->
+    match Int.equal start n with
+    | true -> None
+    | false ->
+      match S.get s start with
+      | '0' -> None
+      | _ ->
+        match scan start '0' '9' 0 10 with
+        | 0, _ -> None
+        | row, stop ->
+          match Int.equal stop n with
+          | true -> Some (row, col)
+          | false -> None
+
+let input format parse variable =
+  let set text =
+    match parse text with
+    | None -> false
+    | Some value ->
+      I.Var.set variable value;
+      true
+  in
+  {display = I.map (I.Var.watch variable) format; set = Some set}
+
+let formula format node = {display = I.map node format; set = None}
+
+let create entries =
+  let table : t = H.create (Core.List.length entries) in
+  let insert entry =
+    match entry with
+    | key, cell ->
+      match address key with
+      | None -> raise (Failure (String.append "Invalid address " key))
+      | Some _ ->
+        match H.add table key cell with
+        | false -> raise (Failure (String.append "Duplicate address " key))
+        | true -> ()
+  in
+  Core.List.iter insert entries;
+  table
+
+let display (grid : t) key =
+  match H.find grid key with
+  | None -> None
+  | Some c -> Some c.display
+
+let edit (grid : t) key text =
+  match H.find grid key with
+  | None -> Error Missing
+  | Some c ->
+    match c.set with
+    | None -> Error Read_only
+    | Some set ->
+      match set text with
+      | true -> Ok ()
+      | false -> Error Invalid_value

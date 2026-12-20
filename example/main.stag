@@ -1,0 +1,66 @@
+module G = Rag.Grid
+
+module I = Sink.Incr
+
+include%apply.(Rag.Formula.define "invoice") (struct
+  let price = input 12
+  let quantity = input 3
+  let total = Int.mul price quantity
+
+  let view =
+    G.create
+      [
+        ("A1", G.input Int.to_string Core.Int.of_string price);
+        ("B1", G.input Int.to_string Core.Int.of_string quantity);
+        ("C1", G.formula Int.to_string total);
+      ]
+end)
+
+let run (_ : unit) =
+  let state = I.State.create () in
+  let grid = invoice state in
+  let observe key =
+    match G.display grid key with
+    | None -> raise (Failure key)
+    | Some node -> I.Observer.create node
+  in
+  let price = observe "A1" in
+  let quantity = observe "B1" in
+  let total = observe "C1" in
+  let show (_ : unit) =
+    I.State.stabilize state;
+    print_endline
+      (Core.String.concat
+         " "
+         [
+           "A1";
+           I.Observer.value_exn price;
+           "× B1";
+           I.Observer.value_exn quantity;
+           "= C1";
+           I.Observer.value_exn total;
+         ])
+  in
+  let edit line =
+    match Core.String.split_on_char '=' line with
+    | [key; text] ->
+      (match G.edit grid key text with
+       | Ok () -> show ()
+       | Error G.Missing -> print_endline "Unknown cell"
+       | Error G.Read_only -> print_endline "Formula cell"
+       | Error G.Invalid_value -> print_endline "Expected an integer")
+    | _ -> print_endline "Enter A1=5 or B1=10"
+  in
+  let loop (_ : unit) =
+    match read_line () with
+    | None | Some "quit" ->
+      Core.List.iter I.Observer.disallow_future_use [price; quantity; total]
+    | Some line ->
+      edit line;
+      loop ()
+  in
+  print_endline "A1 is price, B1 is quantity. Enter A1=5, B1=10 or quit.";
+  show ();
+  loop ()
+
+let main = run ()

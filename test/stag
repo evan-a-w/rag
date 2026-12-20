@@ -1,0 +1,1 @@
+(test (name rag_test) (libraries rag sink))

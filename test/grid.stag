@@ -1,0 +1,91 @@
+module G = Rag.Grid
+
+module I = Sink.Incr
+
+let twice x = Int.mul x 2
+
+include%apply.(Rag.Formula.define "budget") (struct
+  let price = input 12
+  let quantity = input 3
+  let cost = Int.mul price quantity
+  let total = Int.add (twice cost) 1
+
+  let view =
+    G.create
+      [
+        ("A1", G.input Int.to_string Core.Int.of_string price);
+        ("B1", G.input Int.to_string Core.Int.of_string quantity);
+        ("AA10", G.formula Int.to_string total);
+      ]
+end)
+
+let%expect_test "edit by address and preserve the last valid inputs" =
+  let state = I.State.create () in
+  let grid = budget state in
+  let total =
+    match G.display grid "AA10" with
+    | Some node -> I.Observer.create node
+    | None -> raise (Failure "no total")
+  in
+  let show (_ : unit) =
+    I.State.stabilize state;
+    print_endline (I.Observer.value_exn total)
+  in
+  let edit key value =
+    match G.edit grid key value with
+    | Ok () -> ()
+    | Error G.Missing -> print_endline "missing"
+    | Error G.Read_only -> print_endline "read-only"
+    | Error G.Invalid_value -> print_endline "invalid"
+  in
+  show ();
+  edit "A1" "5";
+  edit "B1" "4";
+  show ();
+  edit "B1" "bad";
+  edit "AA10" "42";
+  edit "C1" "6";
+  show ();
+  I.Observer.disallow_future_use total;
+  [%expect {|
+    73
+    41
+    invalid
+    read-only
+    missing
+    41
+  |}]
+
+let%expect_test "canonical addresses" =
+  let show key =
+    match G.address key with
+    | None -> ()
+    | Some (row, col) ->
+      print_endline
+        (String.append
+           (Int.to_string row)
+           (String.append "," (Int.to_string col)))
+  in
+  Core.List.iter
+    show
+    [
+      "A1";
+      "Z2";
+      "AA10";
+      "ZZ99";
+      "";
+      "A";
+      "A0";
+      "A01";
+      "a1";
+      "1";
+      "A1a";
+      "A9223372036854775808";
+      "ZZZZZZZZZZZZZZZ1";
+    ];
+  [%expect {|
+    1,1
+    2,26
+    10,27
+    99,702
+  |}]
