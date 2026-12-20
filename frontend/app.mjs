@@ -46,7 +46,6 @@ function hideEditor() {
   sourceEditor = undefined;
   editor.hidden = true;
   $("help").hidden = false;
-  canvas.inert = false;
 }
 const windows = new Map();
 const current = () => viewsOf(replica.state).find(([id]) => id === active);
@@ -121,7 +120,6 @@ function toggle() {
     }
     return;
   }
-  canvas.inert = true;
   editor.hidden = false;
   $("help").hidden = true;
   sourceEditor = mount($("source"), current()[2], {
@@ -129,10 +127,7 @@ function toggle() {
     id: active,
     feedback: $("feedback"),
     jump({ id, offset }) {
-      if (!switchSource(id)) return;
-      const pos = sourceEditor.getModel().getPositionAt(offset);
-      sourceEditor.setPosition(pos);
-      sourceEditor.revealPositionInCenter(pos);
+      if (switchSource(id)) sourceEditor.reveal(offset);
     },
   });
   $("sourceView").replaceChildren(
@@ -166,7 +161,8 @@ async function commit(ops, id = active) {
   }
   unsaved = true;
   modal()?.close();
-  hideEditor();
+  if (ops.every(([kind]) => kind === "cell")) sourceEditor?.refreshWorkbook();
+  else hideEditor();
   draw(id, true);
 }
 $("close").onclick = toggle;
@@ -249,7 +245,8 @@ $("editCell").onsubmit = (event) => {
   const entry = $("entry");
   if (entry.readOnly) {
     $("cell").close();
-    toggle();
+    if (sourceEditor) sourceEditor.focus();
+    else toggle();
     return;
   }
   if (entry.value === entry.defaultValue) {
@@ -259,7 +256,7 @@ $("editCell").onsubmit = (event) => {
   run(() => commit([cellOp(focus.ref, entry.value)]));
 };
 $("grids").addEventListener("paste", (event) => {
-  if (!editor.hidden || busy) return;
+  if (busy || modal()) return;
   event.preventDefault();
   const [r, c] = coordinate(focus.ref);
   const rows = event.clipboardData
@@ -327,11 +324,20 @@ document.addEventListener("keydown", (event) => {
   const popup = modal();
   if (popup && popup !== $("shortcuts")) return;
   const command = commands.find((c) => c.match(event));
-  if (!editor.hidden) {
-    if (event.key === "Escape" && !event.defaultPrevented) toggle();
-    return;
-  }
   if (event.defaultPrevented) return;
+  if (!editor.hidden) {
+    if (event.key === "Escape") return toggle();
+    if (!canvas.contains(event.target)) return;
+    // View and file actions can replace the source underneath a draft.
+    if (command && command.action !== edit) {
+      event.preventDefault();
+      if (!event.repeat && discard()) {
+        hideEditor();
+        command.action();
+      }
+      return;
+    }
+  }
   if (command) {
     event.preventDefault();
     if (event.repeat) return;

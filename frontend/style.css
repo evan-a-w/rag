@@ -461,6 +461,9 @@ hr {
   body:has(aside:not([hidden])) {
     overflow: hidden;
   }
+  body:has(aside:not([hidden])) #canvas {
+    visibility: hidden;
+  }
   aside:not([hidden]) {
     position: fixed;
     inset: 0;
