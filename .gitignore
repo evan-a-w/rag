@@ -8,6 +8,15 @@ _stag/
 # Web builds and browser tests
 node_modules/
 /dist/
+/frontend/local/engine.mjs
+/backend/worker/engine.mjs
+/backend/worker/engine.exe
+*.rag
+*.sqlite
+*.sqlite-*
+*.rag-key
+.env
+.env.*
 /playwright-report/
 /test-results/
 

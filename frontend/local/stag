@@ -1,0 +1,1 @@
+(executable (name local_engine) (libraries calc) (js_externals bridge.mjs))

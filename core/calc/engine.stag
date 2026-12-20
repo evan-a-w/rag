@@ -1,0 +1,111 @@
+module I = Sink.Incr
+
+module H = Core.Hashtbl
+
+module L = Core.List
+
+module J = Serialization.Json
+
+type value = Int of int | Text of string | Fault of string
+
+let render value =
+  match value with
+  | Int n -> J.Text (Int.to_string n)
+  | Text s -> J.Text s
+  | Fault msg -> J.Text msg
+
+let parse value =
+  match value with
+  | J.Text s -> Text s
+  | J.Array [J.Text s] ->
+    (match Core.Int.of_string s with
+     | Some n -> Int n
+     | None -> Fault "#RANGE")
+  | _ -> Fault "#VALUE"
+
+let binary op left right =
+  match (left, right) with
+  | Fault msg, _ | _, Fault msg -> Fault msg
+  | Int a, Int b ->
+    (match op with
+     | "Int.add" -> Int (Int.add a b)
+     | "Int.sub" -> Int (Int.sub a b)
+     | "Int.mul" -> Int (Int.mul a b)
+     | "Int.div" ->
+       (match (a, b) with
+        | _, 0 -> Fault "#DIV/0"
+        | -9223372036854775808, -1 -> Fault "#RANGE"
+        | _ -> Int (Int.div a b))
+     | _ -> Fault "#NAME")
+  | _ -> Fault "#TYPE"
+
+(* A program is a topologically ordered list of instructions and a set
+   of output addresses. Values travel separately so edits reuse the graph. *)
+let build program =
+  let state = I.State.create () in
+  let nodes : H.t[string, I.t[value]] = H.create 0 in
+  let get name = H.find_exn nodes name in
+  let inputs = Ptr.make [] in
+  let add op =
+    match op with
+    | J.Array [J.Text key] ->
+      let v =
+        I.Var.create_with_cutoff
+          state
+          (I.Cutoff.of_equal
+             (fun a b ->
+                match (a, b) with
+                | Int x, Int y -> Int.equal x y
+                | Text x, Text y | Fault x, Fault y -> String.equal x y
+                | _ -> false))
+          (Text "")
+      in
+      inputs.* <- Cons (Box.make (v, inputs.*));
+      H.set nodes key (I.Var.watch v)
+    | J.Array [J.Text key; J.Text op; J.Text a; J.Text b] ->
+      H.set nodes key (I.map2 (get a) (get b) (binary op))
+    | _ -> raise (Failure "Invalid instruction")
+  in
+  match program with
+  | J.Array [J.Array instructions; J.Array outputs] ->
+    L.iter add instructions;
+    let vars = L.rev inputs.* in
+    let watch x =
+      match x with
+      | J.Text key -> I.Observer.create (get key)
+      | _ -> raise (Failure "Invalid output")
+    in
+    let observers = L.map watch outputs in
+    let close (_ : unit) = L.iter I.Observer.disallow_future_use observers in
+    let update values =
+      (match L.iter2 (fun v x -> I.Var.set v (parse x)) vars values with
+       | Some () -> ()
+       | None -> raise (Failure "Mismatched input count"));
+      I.State.stabilize state;
+      let read o = render (I.Observer.value_exn o) in
+      J.to_string (J.Array (L.map read observers))
+    in
+    (update, close)
+  | _ -> raise (Failure "Invalid program")
+
+let create (_ : unit) =
+  let active = Ptr.make None in
+  fun message ->
+    match J.parse message with
+    | Ok (J.Array [program; J.Array values]) ->
+      (let key = J.to_string program in
+       let install (_ : unit) =
+         match build program with
+         | update, close ->
+           active.* <- Some (key, update, close);
+           update values
+       in
+       match active.* with
+       | None -> install ()
+       | Some (last, update, close) ->
+         match String.equal last key with
+         | true -> update values
+         | false ->
+           close ();
+           install ())
+    | _ -> raise (Failure "Invalid calculation request")

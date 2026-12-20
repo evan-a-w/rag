@@ -1,6 +1,8 @@
 STAG_BUILD ?= ../stag/_build/default/bin/stag_build/main.exe
 
 SINK ?= ../sink/sink
+STDLIB ?= ../stag-stdlib
+STAG_WEB ?= ../stag-web
 
 .PHONY: check deps test native example
 check: deps
@@ -8,7 +10,8 @@ check: deps
 	$(STAG_BUILD) fmt -check
 
 deps:
-	mkdir -p vendor/sink
+	mkdir -p vendor/sink vendor/serialization
+	cp $(STDLIB)/serialization/stag $(STDLIB)/serialization/*.stag $(STDLIB)/serialization/*.stagi vendor/serialization/
 	cp $(SINK)/stag $(SINK)/*.stag $(SINK)/*.stagi vendor/sink/
 
 test: deps
@@ -17,6 +20,24 @@ test: deps
 
 example: deps
 	$(STAG_BUILD) exec example
+
+.PHONY: web local-web static serve worker-native
+local-web: deps
+	mkdir -p vendor/web
+	cp $(STAG_WEB)/web/browser-host.mjs vendor/web/
+	$(STAG_BUILD) compile local_engine --target=js -o frontend/local/engine.mjs
+
+static: local-web
+	node frontend/assets.mjs
+
+web: local-web
+	$(STAG_BUILD) compile worker --target=js -o backend/worker/engine.mjs
+
+serve: web
+	node backend/main.mjs
+
+worker-native: deps
+	$(STAG_BUILD) compile worker -o backend/worker/engine.exe
 
 native: deps
 	$(STAG_BUILD) test -compiled rag_test

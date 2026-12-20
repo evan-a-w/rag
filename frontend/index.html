@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Rag · Workbook</title>
+    <link rel="stylesheet" href="/frontend/style.css" />
+    <script type="importmap" nonce="rag-imports">
+      {
+        "imports": {
+          "node:fs": "/vendor/web/browser-host.mjs",
+          "node:process": "/vendor/web/browser-host.mjs"
+        }
+      }
+    </script>
+    <script type="module" src="/frontend/app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2z" />
+          <circle cx="17.5" cy="17.5" r="4.5" /></svg
+        >Rag
+      </div>
+      <span id="mode"></span>
+      <div class="tools">
+        <button id="code">Source <kbd>⌘ E</kbd></button><button id="files">Files</button>
+      </div>
+    </header>
+    <main>
+      <div class="top">
+        <nav aria-label="Views"></nav>
+        <button id="add" aria-label="Add view">＋</button>
+      </div>
+      <div id="workspace">
+        <section id="canvas">
+          <form id="bar">
+            <output id="ref">—</output><span>ƒx</span
+            ><input
+              id="entry"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="Cell value or formula"
+              disabled
+            /><button>Apply</button>
+          </form>
+          <div id="grids"></div>
+        </section>
+        <aside hidden>
+          <div class="heading">
+            <strong>View source</strong><button id="close" aria-label="Close source">×</button>
+          </div>
+          <input id="name" autocomplete="off" spellcheck="false" aria-label="View name" maxlength="80" />
+          <textarea
+            id="source"
+            spellcheck="false"
+            aria-label="Source code"
+            autocomplete="off"
+          ></textarea>
+          <div class="heading">
+            <button id="remove">Remove view</button
+            ><button class="primary" id="apply">Apply source</button>
+          </div>
+          <p>
+            Use cells, hbox and vbox. Integer formulas support Int.add, Int.sub, Int.mul and Int.div.
+            Reference another view with <code>cell "orders" "Invoice" "D2"</code>.
+          </p>
+          <small id="identity"></small>
+        </aside>
+      </div>
+      <footer><span id="status" role="status">Opening…</span><span id="rev"></span></footer>
+    </main>
+    <dialog>
+      <form id="transfer">
+        <div class="heading">
+          <strong>Encrypted files</strong
+          ><button type="button" id="dismiss" aria-label="Close files">×</button>
+        </div>
+        <p>
+          Keep your passphrase safe. It cannot be recovered. Snapshots include all views and cells.
+          Changes can include earlier values.
+        </p>
+        <label
+          >Passphrase<input
+            id="password"
+            type="password"
+            autocomplete="off"
+            minlength="12"
+            required
+            placeholder="At least 12 characters"
+        /></label>
+        <label
+          >Repeat passphrase to save<input
+            id="confirm"
+            type="password"
+            autocomplete="off"
+            placeholder="Leave blank when opening"
+        /></label>
+        <div class="actions">
+          <button value="snapshot" class="primary">Save snapshot</button
+          ><button id="delta" value="changes">Save changes</button>
+        </div>
+        <p id="checkpoint"></p>
+        <hr />
+        <label>Snapshot or changes<input type="file" id="file" accept=".rag" /></label>
+        <button value="open">Open file</button>
+        <p id="fileMessage" role="status"></p>
+      </form>
+    </dialog>
+  </body>
+</html>
