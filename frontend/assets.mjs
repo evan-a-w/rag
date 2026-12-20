@@ -11,6 +11,7 @@ export const assets = new Set([
   "frontend/style.css",
   "frontend/app.mjs",
   "frontend/grid.mjs",
+  "frontend/quick-open.mjs",
   "frontend/local/engine.mjs",
   "frontend/local/bridge.mjs",
   "frontend/replica.mjs",
