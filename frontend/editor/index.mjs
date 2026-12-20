@@ -22,7 +22,7 @@ export function mount(element, value, { replica, id, jump, feedback }) {
     padding: { top: 10 },
   });
   const model = editor.getModel();
-  const space = workspace(replica.state, id);
+  let space = workspace(replica.state, id);
   let timer, controller, analysis;
   function show(issues, note = "") {
     feedback.classList.toggle("error", issues.length > 0);
@@ -146,5 +146,18 @@ export function mount(element, value, { replica, id, jump, feedback }) {
     suggestions.dispose();
     hover.dispose();
   });
-  return editor;
+  return {
+    focus: () => editor.focus(),
+    dispose: () => editor.dispose(),
+    getValue: () => model.getValue(),
+    reveal(offset) {
+      const pos = model.getPositionAt(offset);
+      editor.setPosition(pos);
+      editor.revealPositionInCenter(pos);
+    },
+    refreshWorkbook() {
+      space = workspace(replica.state, id);
+      changed();
+    },
+  };
 }
