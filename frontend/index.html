@@ -54,6 +54,27 @@
       <div id="commands"></div>
       <p>Use the arrow keys to move, Delete to clear an editable cell and Esc to close a dialog.</p>
     </dialog>
+    <dialog id="quickOpen" aria-labelledby="quickTitle">
+      <div class="heading">
+        <strong id="quickTitle">Open source file</strong>
+        <button aria-label="Close file switcher" data-close>×</button>
+      </div>
+      <input
+        autofocus
+        type="text"
+        role="combobox"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-controls="matches"
+        aria-label="Search source files"
+        placeholder="Search by view name"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="80"
+      />
+      <div id="matches" role="listbox" aria-label="Source files"></div>
+      <p role="status"></p>
+    </dialog>
     <dialog id="views" aria-labelledby="viewTitle">
       <div class="heading">
         <strong id="viewTitle">Views</strong><button aria-label="Close views" data-close>×</button>

@@ -46,7 +46,10 @@ to navigate, Enter or double click to edit, Escape to cancel, and Delete to
 clear. Paste a tab-separated rectangle as a single atomic edit.
 
 Press **V** to switch, create or rename views. **Alt+E** or **Cmd+E** opens
-the source editor. Use the dropdown to switch files. Try
+the source editor. **Alt+P** or **Cmd+P** opens the file switcher from the grid
+or editor. Type part of a view name, use ↑/↓ to select and press Enter to open.
+Escape cancels. On Mac this replaces the browser’s print shortcut in the workbook.
+You can also use the source dropdown. Try
 
 ```ocaml
 let price = input 12

@@ -1,3 +1,4 @@
+import { quickOpen } from "./quick-open.mjs";
 import { mount } from "../vendor/editor/editor.js";
 import { isSnapshot } from "../core/schema.mjs";
 import { connect } from "./replica.mjs";
@@ -129,6 +130,10 @@ function toggle() {
   sourceEditor.focus();
 }
 function switchSource(id) {
+  if (id === active && sourceEditor) {
+    sourceEditor.focus();
+    return true;
+  }
   if (busy || !discard()) {
     $("sourceView").value = active;
     return false;
@@ -252,26 +257,35 @@ $("grids").addEventListener("paste", (event) => {
     await commit(ops);
   });
 });
-const sourceShortcut = (e) => (e.altKey || e.metaKey || e.ctrlKey) && e.code === "KeyE";
-// Monaco handles Cmd+E as Find with Selection on macOS. Claim only the
-// source toggle during capture so other editor shortcuts still reach Monaco.
+const editorCommands = [
+  {
+    label: "View source",
+    keys: "Alt E / Cmd E",
+    match: (e) => (e.altKey || e.metaKey || e.ctrlKey) && e.code === "KeyE",
+    action: toggle,
+  },
+  {
+    label: "Open source file",
+    keys: "Alt P / Cmd P",
+    match: (e) => !e.shiftKey && !e.ctrlKey && (e.altKey || e.metaKey) && e.code === "KeyP",
+    action: () => quickOpen($("quickOpen"), replica.display.views, active, switchSource),
+  },
+];
+// Handle Rag's editor shortcuts before Monaco, including macOS Find with Selection.
 document.addEventListener(
   "keydown",
   (event) => {
-    if (editor.hidden || event.isComposing || !sourceShortcut(event)) return;
+    if (editor.hidden || modal() || event.isComposing) return;
+    const command = editorCommands.find((c) => c.match(event));
+    if (!command) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) toggle();
+    if (!event.repeat && !busy) command.action();
   },
   { capture: true },
 );
 const commands = [
-  {
-    label: "View source",
-    keys: "Alt E / Cmd E",
-    match: sourceShortcut,
-    action: toggle,
-  },
+  ...editorCommands,
   { label: "Files", keys: "Alt F", match: (e) => e.altKey && e.code === "KeyF", action: files },
   { label: "Edit cell", keys: "E", match: (e) => plain(e) && e.key === "e", action: edit },
   { label: "Change or create view", keys: "V", match: (e) => plain(e) && e.key === "v", action: views },

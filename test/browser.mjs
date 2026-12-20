@@ -124,7 +124,21 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await wait(p, "Invoice A3", "15");
   await load(changes);
   await wait(p, "Invoice A3", "19");
-  await p.keyboard.press("Alt+e");
+  await p.keyboard.press("Alt+p");
+  const search = p.getByRole("combobox", { name: "Search source files" });
+  await search.fill("unknown");
+  await search.press("Enter");
+  await p.getByText("No matching files").waitFor();
+  await search.fill("ovw");
+  await search.press("Enter");
+  assert.equal(await p.inputValue("#sourceView"), "overview");
+  await p.keyboard.press("Meta+p");
+  await search.press("ArrowUp");
+  await search.press("Enter");
+  assert.equal(await p.inputValue("#sourceView"), "orders");
+  await p.keyboard.press("Alt+p");
+  await search.press("Escape");
+  assert.ok(await p.evaluate(() => document.activeElement.closest("#source") !== null));
   async function replace(source) {
     await p.keyboard.press("Control+a");
     await p.keyboard.insertText(source);
@@ -132,6 +146,17 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await p.waitForSelector("#source .view-lines .view-line span span");
   await replace("let view = unsupported");
   await p.waitForSelector("#feedback:not(:empty)");
+  await p.keyboard.press("Alt+p");
+  await search.fill("ord");
+  await search.press("Enter");
+  assert.match(await p.locator("#source .view-lines").textContent(), /unsupported/);
+  await p.keyboard.press("Meta+p");
+  p.once("dialog", (d) => d.dismiss());
+  await p
+    .getByRole("listbox", { name: "Source files" })
+    .getByRole("option", { name: "Overview" })
+    .click();
+  assert.equal(await p.inputValue("#sourceView"), "orders");
   p.once("dialog", (d) => d.dismiss());
   await p.keyboard.press("Meta+e");
   assert.ok(await p.locator("aside").isVisible());
