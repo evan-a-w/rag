@@ -33,7 +33,11 @@ flake supports Apple Silicon. On Intel Macs use a Linux VM.
 
 ## Try the web editor
 
-Change B2 in Invoice to 5. Switch to Overview and see the subtotal change
+Press **?** or click **? for help** to see the shortcuts. The actions in the popup
+also work with a mouse or touchscreen.
+
+Select B2 in Invoice, press **E**, type `5` and press Enter. Press **V** and
+choose Overview to see the subtotal change
 to 15. Try `Int.add price count` or `Int.add B2 C2` in an empty Invoice
 cell. Every nonempty cell is an expression. Enter `42` for a number,
 `"42"` for text or `"Notebooks"` for a label. Omit the equals sign.
@@ -41,7 +45,8 @@ Use arrow keys
 to navigate, Enter or double click to edit, Escape to cancel, and Delete to
 clear. Paste a tab-separated rectangle as a single atomic edit.
 
-Use **+** for a new view. **Source** (Cmd/Ctrl+E) opens the editor. Try
+Press **V** to switch, create or rename views. **Alt+E** or **Cmd+E** opens
+the source editor. Use the dropdown to switch files. Try
 
 ```ocaml
 let price = input 12
@@ -100,7 +105,7 @@ is a separate path for trusted Stag files.
 
 ## Save and replicate
 
-1. Choose **Files → Save snapshot** with a strong unique passphrase. Verify
+1. Press **Alt+F** and choose **Save snapshot** with a strong unique passphrase. Verify
    the download and keep a separate copy of the passphrase.
 2. Make more edits and choose **Save changes**. Each changes file covers the
    complete interval since the snapshot. After history compaction, save a new
