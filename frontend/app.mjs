@@ -1,6 +1,7 @@
+import { isSnapshot } from "../core/schema.mjs";
 import { connect } from "./replica.mjs";
 import { column, coordinate, node, render } from "./grid.mjs";
-import { blank } from "../core/source.mjs";
+import { blank, viewsOf, moduleName } from "../core/source.mjs";
 import { lock, unlock, maxBytes } from "../storage/vault.mjs";
 import { check } from "../core/book.mjs";
 
@@ -22,7 +23,7 @@ function hideEditor() {
   canvas.inert = false;
 }
 const windows = new Map();
-const current = () => replica.state[4].find(([id]) => id === active);
+const current = () => viewsOf(replica.state).find(([id]) => id === active);
 const layout = () => replica.display.views.find((v) => v.id === active);
 const selected = () => document.querySelector("td[aria-selected=true]");
 const raw = (grid, ref) => current()[3].find(([g, r]) => g === grid && r === ref)?.[2];
@@ -69,7 +70,7 @@ function choose(grid, ref, move = false, type = false, redraw = false) {
     document.querySelectorAll(".scroll").forEach((s, i) => (s.scrollLeft = offsets[i] || 0));
   }
   $("ref").textContent = grid + " · " + ref;
-  $("entry").value = raw(grid, ref) ?? cell?.value ?? "";
+  $("entry").value = raw(grid, ref) ?? cell?.expression ?? cell?.value ?? "";
   $("entry").disabled = !!cell?.locked;
   $("bar").querySelector("button").disabled = !!cell?.locked;
   if (move) selected()?.focus();
@@ -100,7 +101,7 @@ function draw(id = active, move = false) {
   editing = false;
   choose(focus.grid, focus.ref, move, false, true);
   $("rev").textContent = "Revision " + replica.state[2];
-  report("Double-click a cell to edit · Start formulas with =");
+  report("Double-click a cell to edit · Enter expressions directly · Quote text");
 }
 function discardSafe() {
   return (
@@ -125,7 +126,8 @@ function toggle() {
   editor.hidden = false;
   $("source").value = current()[2];
   $("name").value = current()[1];
-  $("identity").textContent = "View ID: " + active;
+  $("identity").textContent =
+    "Module: " + (moduleName(current()[1]) ?? "use a simple name") + " · ID: " + active;
   $("source").focus();
 }
 async function commit(ops, id = active) {
@@ -248,7 +250,7 @@ $("transfer").onsubmit = (event) => {
       const file = $("file").files[0];
       check(file && file.size <= maxBytes, "Choose a Rag file up to 4 MiB");
       const value = await unlock(new Uint8Array(await file.arrayBuffer()), password);
-      if (value?.[0] === "rag/1") {
+      if (isSnapshot(value)) {
         check(!token, "Open snapshots from the local workbook URL without the session link");
         if (!confirm("Replace the current local workbook?")) return;
         replica = await connect(null, value);

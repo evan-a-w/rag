@@ -1,3 +1,4 @@
+import { fork } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -17,6 +18,7 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
     authority = await session(disk?.book ?? (await create(example())), worker.evaluate, disk?.save);
   } catch (err) {
     worker.close();
+    await disk?.close();
     throw err;
   }
   let origin;
@@ -78,7 +80,7 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
     server.close();
     server.closeAllConnections();
     worker.close();
-    disk?.close();
+    return disk?.close();
   };
   try {
     server.listen(port, "127.0.0.1");
@@ -86,26 +88,23 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
     origin = "http://127.0.0.1:" + server.address().port;
     return { origin, url: origin + "/#session=" + token, close };
   } catch (error) {
-    close();
+    await close();
     throw error;
   }
 }
 
 if (import.meta.main) {
-  let disk;
+  let disk,
+    managed = false;
   if (process.env.RAG_IMPORT && !process.env.RAG_FILE)
     throw new Error("RAG_IMPORT needs a new RAG_FILE");
   if (process.env.RAG_FILE) {
-    if (!process.env.RAG_KEY_FILE)
-      throw new Error("Specify a private RAG_KEY_FILE outside the checkout");
+    const { config } = await import("../storage/document.mjs");
+    const { path, password } = await config();
     const { openDisk } = await import("../storage/disk.mjs");
-    const password = (await readFile(process.env.RAG_KEY_FILE, "utf8")).trimEnd();
-    disk = await openDisk(
-      process.env.RAG_FILE,
-      password,
-      await create(example()),
-      process.env.RAG_IMPORT,
-    );
+    const { interval } = await import("../storage/snapshot.mjs");
+    managed = interval() > 0;
+    disk = await openDisk(path, password, await create(example()), process.env.RAG_IMPORT);
   }
   const service = await start({
     port: Number(process.env.PORT ?? 8080),
@@ -114,6 +113,21 @@ if (import.meta.main) {
   });
   console.log("Shared workbook (keep link private)", service.url);
   console.log("Browser-only workbook", service.origin);
-  process.once("SIGINT", service.close);
-  process.once("SIGTERM", service.close);
+  let child,
+    stopping = false;
+  if (managed) {
+    child = fork(new URL("../storage/snapshot.mjs", import.meta.url), ["--managed"]);
+    child.on("error", (err) => console.error("Snapshot process error", err.message));
+    child.on("exit", () => {
+      if (!stopping) console.error("Snapshot process stopped. Edits still append to the log.");
+    });
+  }
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    await service.close();
+    if (child?.connected) child.send("stop");
+  }
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
 }

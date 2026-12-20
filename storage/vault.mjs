@@ -7,7 +7,7 @@ const magic = utf8.encode("RAG1");
 const header = 4 + 16 + 12;
 export const maxBytes = limit + header + 16;
 
-async function derive(password, salt) {
+export async function derive(password, salt) {
   check(
     typeof password === "string" && password.isWellFormed() && password.length >= 12,
     "Use a passphrase of at least 12 characters",

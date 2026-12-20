@@ -1,21 +1,19 @@
+import { check, id, address, text, isSnapshot, isDiff } from "./schema.mjs";
+import { viewsOf, renameModules } from "./source.mjs";
+export { check } from "./schema.mjs";
 // Canonical workbook state contains only ordered arrays, strings and safe
 // integers. Caches, observers, passwords and per-window selection stay outside.
 const encoder = new TextEncoder();
 export const limit = 4 * 1024 * 1024;
-export function check(ok, message = "Invalid workbook data") {
-  if (!ok) throw new Error(message);
-}
+
 export function encode(value) {
   const bytes = encoder.encode(JSON.stringify(value));
   check(bytes.length <= limit, "Workbook or history exceeds 4 MiB");
   return bytes;
 }
 const tuple = (row, n) => Array.isArray(row) && row.length === n;
-const text = (v, max) => typeof v === "string" && v.length <= max && v.isWellFormed();
-export const id = (value) => text(value, 64) && /^[a-zA-Z0-9_-]+$/.test(value);
 const hash = (value) => text(value, 64) && /^[0-9a-f]{64}$/.test(value);
 const validName = (v) => text(v, 80) && v.trim() && !/[\x00-\x1f]/.test(v);
-export const address = (v) => text(v, 10) && /^[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(v);
 const lookup = (rows, key) => rows.find(([k]) => k === key);
 const freeze = (a) => {
   if (Array.isArray(a)) {
@@ -50,11 +48,11 @@ function validate(views) {
   }
 }
 
-async function seal(bookId, revision, parent, views) {
+async function seal(bookId, revision, parent, views, version = "rag/2") {
   validate(views);
   check(id(bookId) && Number.isSafeInteger(revision) && revision >= 0);
   check(revision === 0 ? parent === null : hash(parent));
-  const body = freeze(["rag/1", bookId, revision, parent, views]);
+  const body = freeze([version, bookId, revision, parent, views]);
   const state = Object.freeze([...body, await digest(body)]);
   encode(state);
   return state;
@@ -65,9 +63,9 @@ export const head = (state) => state[5];
 export const snapshot = (state) => structuredClone(state);
 
 export async function restore(raw) {
-  check(tuple(raw, 6) && raw[0] === "rag/1", "Unsupported snapshot");
+  check(tuple(raw, 6) && isSnapshot(raw), "Unsupported snapshot");
   const [, key, revision, parent, views, expected] = structuredClone(raw);
-  const book = await seal(key, revision, parent, views);
+  const book = await seal(key, revision, parent, views, raw[0]);
   check(head(book) === expected, "Snapshot digest mismatch");
   return book;
 }
@@ -113,13 +111,17 @@ function apply(views, op) {
   }
 }
 
-export async function change(base, ops) {
+export const change = (base, ops) => transition(base, ops, "diff/2");
+async function transition(base, ops, format) {
+  const legacy = format === "diff/1";
+  check(!legacy || base[0] === "rag/1", "Cannot downgrade a workbook");
   check(Array.isArray(ops) && ops.length && ops.length <= 1000);
   const edits = structuredClone(ops);
-  const views = structuredClone(base[4]);
+  const views = structuredClone(legacy ? base[4] : viewsOf(base));
   for (const op of edits) apply(views, op);
-  const next = await seal(base[1], base[2] + 1, head(base), views);
-  const patch = freeze(["diff/1", base[1], next[2], head(base), edits, head(next)]);
+  if (!legacy && edits.some((op) => op[0] === "rename")) renameModules(base[4], views);
+  const next = await seal(base[1], base[2] + 1, head(base), views, legacy ? "rag/1" : "rag/2");
+  const patch = freeze([format, base[1], next[2], head(base), edits, head(next)]);
   encode(patch);
   return { next, patch };
 }
@@ -127,12 +129,12 @@ export async function change(base, ops) {
 export async function replay(state, patches) {
   check(Array.isArray(patches));
   for (const patch of patches) {
-    check(tuple(patch, 6) && patch[0] === "diff/1", "Unsupported diff");
+    check(tuple(patch, 6) && isDiff(patch), "Unsupported diff");
     check(
       patch[1] === state[1] && patch[2] === state[2] + 1 && patch[3] === head(state),
       "History conflict. Load the matching snapshot or synchronise first.",
     );
-    const { next } = await change(state, patch[4]);
+    const { next } = await transition(state, patch[4], patch[0]);
     check(head(next) === patch[5], "Diff digest mismatch");
     state = next;
   }

@@ -1,5 +1,5 @@
 import { head } from "./book.mjs";
-import { recover, append, archive, since } from "./journal.mjs";
+import { recover, append, since } from "./journal.mjs";
 import { compute } from "./plan.mjs";
 
 // One writer per session. Publish only after validation, calculation and
@@ -23,7 +23,7 @@ export async function session(initial, evaluate, save = async () => {}) {
       const before = head(journal.state);
       const next = await append(journal, copy);
       const rendered = await compute(next.state, evaluate);
-      await save(archive(next));
+      await save(copy);
       journal = next;
       display = rendered;
       return read(before);

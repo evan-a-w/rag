@@ -40,6 +40,11 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await edit(a, "Invoice B2", "100");
   await wait(a, "Invoice D2", "300");
   await wait(b, "Totals B1", "300");
+  await edit(b, "Totals B2", "Int.add Orders.amount Orders.Invoice.B2");
+  await wait(b, "Totals B2", "400");
+  await a.waitForFunction(() => document.getElementById("rev").textContent === "Revision 2");
+  await edit(a, "Invoice C2", "Int.add 1 3");
+  await wait(b, "Totals B2", "500");
   assert.equal((await fetch(service.origin + "/sync")).status, 401);
   const p = await open(service.origin);
   assert.equal(await cell(p, "Invoice D2").textContent(), "36");
@@ -48,7 +53,7 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await cell(p, "Invoice B2").dblclick();
   assert.equal(await p.evaluate(() => document.activeElement.id), "entry");
   await p.press("#entry", "Escape");
-  await edit(p, "Invoice A3", "=Int.add B2 C2");
+  await edit(p, "Invoice A3", "Int.add price count");
   await wait(p, "Invoice A3", "15");
   const password = "a long test passphrase";
   async function save(kind) {
@@ -85,19 +90,21 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await p.fill("#source", src.replace("Int.mul", "Int.add"));
   await p.click("#apply");
   await wait(p, "Invoice D2", "19");
-  await edit(p, "Notes A2", "☘ café");
+  await edit(p, "Notes A2", '"☘ café"');
   await wait(p, "Notes A2", "☘ café");
   p.once("dialog", (d) => d.accept("Forecast"));
   await p.click("#add");
   await cell(p, "Sheet A1").click();
   await p.evaluate(() => {
     const data = new DataTransfer();
-    data.setData("text/plain", "4\t5\t=Int.add A1 B1");
+    data.setData("text/plain", "4\t5\tInt.add A1 B1");
     document.activeElement.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
     );
   });
   await wait(p, "Sheet C1", "9");
+  await edit(p, "Sheet B2", "true");
+  await wait(p, "Sheet B2", "true");
   await p.keyboard.press("Control+e");
   await p.fill("#name", "Forecast 2");
   await p.click("#apply");
