@@ -19,6 +19,7 @@ export async function start({
   lsp = process.env.RAG_LSP,
   publicOrigin,
   relayFile,
+  direct = false,
   token = randomBytes(32).toString("hex"),
 } = {}) {
   if (
@@ -29,6 +30,7 @@ export async function start({
   if (!/^[a-f0-9]{64}$/.test(token))
     throw new Error("Expected a random 32-byte session key in lowercase hex");
   if (relayFile && disk) throw new Error("Choose only one storage mode");
+  if (direct && (relayFile || disk || lsp)) throw new Error("Direct mode requires an in-memory workbook without LSP");
   const worker = relayFile ? null : calculator(mode);
   let authority;
   try {
@@ -70,7 +72,7 @@ export async function start({
       const language = req.url === "/language";
       if (req.url === "/sync" || language) {
         if (relayFile) return send(404);
-        if (req.headers.authorization !== "Bearer " + token) return send(401);
+        if (req.headers.authorization !== "Bearer " + (direct ? "direct" : token)) return send(401);
         let update;
         if (lsp) res.setHeader("x-rag-language", "stag");
         if (!language && req.method === "GET") update = authority.read(req.headers["x-rag-head"]);
@@ -118,7 +120,9 @@ export async function start({
               ? "text/css"
               : "text/html";
       const content = await readFile(new URL("../" + file, import.meta.url));
-      send(200, mime === "text/html" ? content.toString().replace("rag-imports", nonce) : content, mime);
+      if (mime !== "text/html") return send(200, content, mime);
+      const html = content.toString().replace("rag-imports", nonce);
+      send(200, direct ? html.replace("<!-- rag-mode -->", '<meta name="rag-direct">') : html, mime);
     } catch (err) {
       if (req.url === "/language") return send(503, "Stag language server unavailable");
       if (req.url !== "/sync") return send(500, "Unable to load application");
@@ -138,7 +142,7 @@ export async function start({
     server.listen(port, "127.0.0.1");
     await once(server, "listening");
     origin = publicOrigin ?? "http://127.0.0.1:" + server.address().port;
-    return { origin, url: origin + (relayFile ? "/#relay=" : "/#session=") + token, close };
+    return { origin, url: direct ? origin : origin + (relayFile ? "/#relay=" : "/#session=") + token, close };
   } catch (error) {
     await close();
     throw error;
@@ -167,14 +171,18 @@ if (import.meta.main) {
     port: Number(process.env.PORT ?? 8080),
     mode: process.env.BACKEND,
     relayFile: process.env.RAG_RELAY_FILE,
+    direct: process.env.RAG_DIRECT === "1",
     publicOrigin: process.env.RAG_ORIGIN,
     token: process.env.RAG_SESSION_FILE
       ? (await readFile(process.env.RAG_SESSION_FILE, "utf8")).trim()
       : undefined,
     disk,
   });
-  console.log("Shared workbook (keep link private)", service.url);
-  console.log("Browser-only workbook", service.origin);
+  if (service.url === service.origin) console.log("Direct shared workbook", service.origin);
+  else {
+    console.log("Shared workbook (keep link private)", service.url);
+    console.log("Browser-only workbook", service.origin);
+  }
   let child,
     stopping = false;
   if (managed) {

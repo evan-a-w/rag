@@ -501,6 +501,8 @@ async function initialise() {
     device = null;
   }
   const resume = location.hash !== "#local" && !token && device?.saved;
+  const direct = document.querySelector('meta[name="rag-direct"]');
+  if (direct && !resume && !token && location.hash !== "#local") token = "direct";
   if (sealed || resume) {
     $("loginInfo").textContent = resume
       ? "Open the encrypted copy on this device."

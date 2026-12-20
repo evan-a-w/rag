@@ -28,3 +28,15 @@ test("default servers are independent, ephemeral and need no database or key", a
   assert.deepEqual((await left()).snapshot, next);
   assert.deepEqual((await right()).snapshot, b);
 });
+
+test("direct sharing is opt-in and limited to ephemeral workbooks", async (t) => {
+  await assert.rejects(start({ direct: true, relayFile: "book.rag" }), /in-memory/);
+  for (const direct of [false, true]) {
+    const server = await start({ direct, lsp: null });
+    t.after(server.close);
+    const html = await (await fetch(server.origin)).text();
+    assert.equal(html.includes("rag-direct"), direct);
+    const result = await fetch(server.origin + "/sync", { headers: { authorization: "Bearer direct" } });
+    assert.equal(result.status, direct ? 200 : 401);
+  }
+});
