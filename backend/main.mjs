@@ -30,7 +30,7 @@ export async function start({
   if (!/^[a-f0-9]{64}$/.test(token))
     throw new Error("Expected a random 32-byte session key in lowercase hex");
   if (relayFile && disk) throw new Error("Choose only one storage mode");
-  if (direct && (relayFile || disk || lsp)) throw new Error("Direct mode requires an in-memory workbook without LSP");
+  if (direct && (relayFile || lsp)) throw new Error("Direct mode cannot use a relay or LSP");
   const worker = relayFile ? null : calculator(mode);
   let authority;
   try {
@@ -183,18 +183,22 @@ if (import.meta.main) {
     console.log("Shared workbook (keep link private)", service.url);
     console.log("Browser-only workbook", service.origin);
   }
-  let child,
+  let child, retry,
     stopping = false;
-  if (managed) {
+  function startReader() {
     child = fork(new URL("../storage/snapshot.mjs", import.meta.url), ["--managed"]);
     child.on("error", (err) => console.error("Snapshot process error", err.message));
-    child.on("exit", () => {
-      if (!stopping) console.error("Snapshot process stopped. Edits still append to the log.");
+    child.once("close", () => {
+      if (stopping) return;
+      console.error("Snapshot reader stopped. Retrying in 5 seconds. Edits still append to the log.");
+      retry = setTimeout(startReader, 5000);
     });
   }
+  if (managed) startReader();
   async function stop() {
     if (stopping) return;
     stopping = true;
+    clearTimeout(retry);
     await service.close();
     if (child?.connected) child.send("stop");
   }

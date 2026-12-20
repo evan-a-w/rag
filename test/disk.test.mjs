@@ -166,6 +166,49 @@ test("an encrypted server restart recovers the diff suffix and recalculates the 
   }
 });
 
+test("direct clients share edits and recover the snapshot plus later log entries", async (t) => {
+  const { start } = await import("../backend/main.mjs");
+  const { path, initial, log } = await setup(t);
+  async function boot() {
+    const disk = await openDisk(path, password, initial);
+    const server = await start({ disk, direct: true, lsp: null });
+    assert.equal(server.url, server.origin);
+    return server;
+  }
+  const headers = { authorization: "Bearer direct", "content-type": "application/json" };
+  const read = async (server) => (await fetch(server.url + "/sync", { headers })).json();
+  const write = (server, patch) =>
+    fetch(server.url + "/sync", { method: "POST", headers, body: JSON.stringify([patch]) });
+  const first = await change(initial, [["rename", "overview", "Private totals"]]);
+  const second = await change(first.next, [["cell", "orders", "Invoice", "C2", "7"]]);
+  const server = await boot();
+  try {
+    assert.equal((await write(server, first.patch)).status, 200);
+    const reader = await snapshotter(path, password);
+    try {
+      await reader.flush();
+    } finally {
+      await reader.close();
+    }
+    assert.deepEqual((await read(server)).snapshot, first.next);
+    assert.equal((await write(server, second.patch)).status, 200);
+    assert.equal((await write(server, second.patch)).status, 409);
+    assert.deepEqual((await read(server)).snapshot, second.next);
+  } finally {
+    await server.close();
+  }
+  assert.deepEqual(await unlock(await readFile(path), password), first.next);
+  for (const file of [path, log]) assert.ok(!(await readFile(file)).includes("Private totals"));
+  const restarted = await boot();
+  try {
+    const recovered = await read(restarted);
+    assert.deepEqual(recovered.snapshot, second.next);
+    assert.equal(recovered.display.cells.find((c) => c.id === "overview" && c.ref === "B1").value, "84");
+  } finally {
+    await restarted.close();
+  }
+});
+
 test("an exported snapshot seeds a new document only once", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "rag-import-"));
   t.after(() => rm(root, { recursive: true, force: true }));
