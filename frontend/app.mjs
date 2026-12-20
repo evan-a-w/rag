@@ -221,7 +221,7 @@ function edit() {
     ? "This cell is defined in the view source."
     : 'Enter an expression, such as Int.add 2 3 or "Hello".';
   $("cell").showModal();
-  report("");
+  report(cell?.error ?? "", !!cell?.error);
   entry.focus();
   entry.select();
 }

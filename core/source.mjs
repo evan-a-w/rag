@@ -27,7 +27,11 @@ const name = /^[a-z_][a-zA-Z0-9_]*$/;
 export const operations = Object.freeze(["Int.add", "Int.sub", "Int.mul", "Int.div"]);
 const ops = new Set(operations);
 
+class ParseError extends Error {}
 function reader(source, onModule) {
+  function check(valid, message) {
+    if (!valid) throw new ParseError(message);
+  }
   const token = /\s+|\(\*[\s\S]*?\*\)|"(?:[^"\\]|\\.)*"|-?\d+|[a-zA-Z_][\w.]*|[\[\]();,=]|./gy;
   let t,
     lastEnd,
@@ -53,7 +57,12 @@ function reader(source, onModule) {
   function string() {
     const word = take();
     check(word.startsWith('"'), "Expected a quoted string at " + at());
-    const s = JSON.parse(word);
+    let s;
+    try {
+      s = JSON.parse(word);
+    } catch {
+      throw new ParseError("Invalid quoted string at " + at());
+    }
     check(s.isWellFormed(), "Invalid text");
     return s;
   }
@@ -164,9 +173,14 @@ function reader(source, onModule) {
       }
     },
     formula() {
-      const x = expr();
-      end();
-      return x;
+      try {
+        const x = expr();
+        end();
+        return x;
+      } catch (error) {
+        if (!(error instanceof ParseError)) throw error;
+        return { fault: ["#PARSE", error.message] };
+      }
     },
   };
 }
@@ -204,22 +218,30 @@ export function viewsOf(book) {
 // Parser spans preserve comments, string literals and original formatting.
 export function renameModules(previous, views) {
   const titles = new Map(views.map(([id, title]) => [id, moduleName(title)]));
-  const changes = new Map();
+  const changes = new Map(),
+    seen = new Set();
   for (const [id, title] of previous) {
     const from = moduleName(title);
-    if (from && titles.has(id) && titles.get(id) !== from) changes.set(from, titles.get(id));
+    // An ambiguous module has no unique identity to follow through a rename.
+    if (seen.has(from)) changes.delete(from);
+    else if (from && titles.has(id) && titles.get(id) !== from) changes.set(from, titles.get(id));
+    seen.add(from);
   }
   if (!changes.size) return;
   function update(source, mode) {
+    const refs = [];
+    const parsed = reader(source, (name, offset) => refs.push({ name, offset }))[mode]();
+    // Preserve malformed cell text verbatim until it can be parsed.
+    if (parsed.fault) return source;
     let start = 0;
     const chunks = [];
-    reader(source, (name, offset) => {
-      if (!changes.has(name)) return;
+    for (const { name, offset } of refs) {
+      if (!changes.has(name)) continue;
       const to = changes.get(name);
       check(to && to !== "Int", "Use a valid module name for a referenced view");
       chunks.push(source.slice(start, offset), to);
       start = offset + name.length;
-    })[mode]();
+    }
     chunks.push(source.slice(start));
     return chunks.join("");
   }

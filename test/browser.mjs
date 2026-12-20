@@ -78,6 +78,20 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
     b.once("dialog", (d) => d.accept());
   }
   await b.click("#close");
+  await edit(b, "Invoice B2", "salary");
+  await wait(b, "Invoice B2", "#NAME");
+  await wait(a, "Invoice D2", "#NAME");
+  assert.equal(await cell(a, "Invoice D2").getAttribute("title"), "Unknown binding salary");
+  await cell(b, "Invoice B2").dblclick();
+  assert.equal(await b.inputValue("#entry"), "salary");
+  await b.getByText("Unknown binding salary", { exact: true }).waitFor();
+  await b.keyboard.press("Escape");
+  await b.keyboard.press("Alt+e");
+  await b.keyboard.press("Control+Home");
+  await b.keyboard.insertText("let salary = 7\n");
+  await b.click("#apply");
+  await wait(b, "Invoice B2", "7");
+  await wait(a, "Invoice D2", "28");
   const p = await open(service.origin);
   assert.equal(await cell(p, "Invoice D2").textContent(), "36");
   const calls = [];
@@ -94,9 +108,13 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await p.keyboard.type("v?");
   assert.equal(await p.inputValue("#entry"), "ev?");
   await p.press("#entry", "Enter");
-  await p.waitForSelector("#cell .error");
+  await wait(p, "Invoice B2", "#PARSE");
+  await wait(p, "Invoice D2", "#PARSE");
+  await cell(p, "Invoice B2").dblclick();
   assert.equal(await p.inputValue("#entry"), "ev?");
-  await p.press("#entry", "Escape");
+  await p.fill("#entry", "");
+  await p.press("#entry", "Enter");
+  await wait(p, "Invoice D2", "36");
   await edit(p, "Invoice A3", "Int.add price count");
   await wait(p, "Invoice A3", "15");
   const password = "a long test passphrase";

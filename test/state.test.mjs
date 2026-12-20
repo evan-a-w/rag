@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { create, snapshot, restore, replay, change, head } from "../core/book.mjs";
 import { example, blank } from "../core/source.mjs";
-import { compile, compute } from "../core/plan.mjs";
+import { compute } from "../core/plan.mjs";
 import { session } from "../core/session.mjs";
 import "../frontend/local/engine.mjs";
 import { calculate } from "../frontend/local/bridge.mjs";
@@ -77,10 +77,9 @@ test("publish is atomic and concurrent writes require the exact head", async () 
   await assert.rejects(authority.submit([a.patch]), /disk full/);
   assert.equal(authority.read(head(book)), null);
   for (const op of [
-    edit("x"),
     ["source", "orders", "let view = broken"],
     ["cell", "orders", "Invoice", "D2", "12"],
-    ["cell", "orders", "Invoice", "D3", "D3"],
+    ["cell", "orders", "Missing", "D3", "1"],
   ]) {
     const bad = await change(book, [op]);
     await assert.rejects(authority.submit([bad.patch]), (err) => !err.message.includes("disk full"));
@@ -102,9 +101,19 @@ test("integer precision, source errors, cycles and formula edits", async () => {
   const { next } = await change(book, [formula("Int.div B2 0"), edit("3000000000000000001")]);
   assert.equal(await output(next), "9000000000000000003");
   assert.equal((await compute(next, calculate)).cells.find((c) => c.ref === "E2").value, "#DIV/0");
-  for (const raw of ["Int.add E2 1", "bogus", "Int.mul 2", "9223372036854775808"]) {
+  for (const [raw, code] of [
+    ["Int.add E2 1", "#CYCLE"],
+    ["bogus", "#NAME"],
+    ["Int.mul 2", "#PARSE"],
+    ["9223372036854775808", "#RANGE"],
+    ["Int.add true 2", "#TYPE"],
+    ["F2", "#REF"],
+  ]) {
     const { next } = await change(book, [formula(raw)]);
-    assert.throws(() => compile(next));
+    const cell = (await compute(next, calculate)).cells.find((c) => c.ref === "E2");
+    assert.equal(cell.value, code);
+    assert.ok(cell.error);
+    assert.equal(await output(next), "36");
   }
 });
 
@@ -144,11 +153,11 @@ test("source and cell expressions share local names, module paths and dependency
   assert.deepEqual(await values(book), ["2", "10", "7", "20", "Rates.factor", "10"]);
   const { next } = await change(book, [["cell", "base", "Data", "A1", "Int.add 2 3"]]);
   assert.deepEqual(await values(next), ["5", "25", "10", "125", "Rates.factor", "25"]);
-  const moved=await change(next,[["rename","base","New rates"]]);
-  assert.deepEqual(await values(moved.next),await values(next));
-  assert.match(moved.next[4][1][2],/New_rates\.factor/);
-  assert.equal(moved.next[4][1][3][0][2],"Int.add quantity New_rates.Data.A1");
-  assert.deepEqual(await replay(next,[moved.patch]),moved.next);
+  const moved = await change(next, [["rename", "base", "New rates"]]);
+  assert.deepEqual(await values(moved.next), await values(next));
+  assert.match(moved.next[4][1][2], /New_rates\.factor/);
+  assert.equal(moved.next[4][1][3][0][2], "Int.add quantity New_rates.Data.A1");
+  assert.deepEqual(await replay(next, [moved.patch]), moved.next);
   for (const [op, reason] of [
     [["cell", "base", "Data", "A1", "Annual_report.gross"], /Circular/],
     [["cell", "calc", "Report", "A2", "=quantity"], /Unsupported/],
@@ -156,7 +165,8 @@ test("source and cell expressions share local names, module paths and dependency
     [["rename", "total", "Rates"], /Ambiguous/],
   ]) {
     const changed = await change(book, [op]);
-    assert.throws(() => compile(changed.next), reason);
+    const { cells } = await compute(changed.next, calculate);
+    assert.ok(cells.some((c) => c.error && reason.test(c.error)));
   }
 });
 test("legacy snapshots keep literal text and old changes replay before upgrading", async () => {
@@ -199,4 +209,59 @@ test("legacy snapshots keep literal text and old changes replay before upgrading
     (await compute(next, calculate)).cells.map((c) => c.value),
     ["=text", "no quotes", "5", "=text"],
   );
+});
+
+test("late bindings heal across views and checkpoints without rewriting formulas", async () => {
+  const book = await create(example());
+  const app = await session(book, calculate);
+  const broken = await change(book, [edit("salary"), ["cell", "orders", "Invoice", "F1", '"#NAME"']]);
+  const result = await app.submit([broken.patch]);
+  assert.equal(result.display.cells.find((c) => c.ref === "F1").error, undefined);
+  const saved = await restore(snapshot(broken.next));
+  assert.equal(await output(saved), "#NAME");
+  const changed = await change(saved, [edit("wages")]);
+  const updated = await app.submit([changed.patch]);
+  assert.equal(
+    updated.display.cells.find((c) => c.id === "overview" && c.ref === "B1").error,
+    "Unknown binding wages",
+  );
+  const fix = await change(changed.next, [["source", "orders", "let wages = 10\n" + example()[0][2]]]);
+  await app.submit([fix.patch]);
+  const restored = await replay(saved, [changed.patch, fix.patch]);
+  assert.equal(await output(restored), "30");
+  assert.deepEqual(restored[4][0][3], changed.next[4][0][3]);
+  assert.deepEqual(app.read().display, await compute(restored, calculate));
+});
+
+test("disambiguating a view restores references to the remaining module", async () => {
+  const book = await create(example());
+  const duplicate = await change(book, [["add", "copy", "Orders", blank]]);
+  assert.equal(await output(duplicate.next), "#REF");
+  const fixed = await change(duplicate.next, [["rename", "copy", "Copy"]]);
+  assert.equal(await output(fixed.next), "36");
+});
+
+test("broken text survives renames and references recover after edits", async () => {
+  const start = await create([
+    [
+      "x",
+      "X",
+      blank,
+      [
+        ["Sheet", "A1", "Int.add Y.rate"],
+        ["Sheet", "A2", "Y.rate"],
+        ["Sheet", "A3", "B3"],
+        ["Sheet", "B3", "A3"],
+      ],
+    ],
+  ]);
+  const values = async (b) => (await compute(b, calculate)).cells.map((c) => c.value);
+  assert.deepEqual(await values(start), ["#PARSE", "#REF", "#CYCLE", "#CYCLE"]);
+  const { next } = await change(start, [
+    ["add", "y", "Y", "let rate = 4 " + blank],
+    ["cell", "x", "Sheet", "B3", "7"],
+  ]);
+  const renamed = await change(next, [["rename", "y", "New rates"]]);
+  assert.equal(renamed.next[4][0][3][0][2], "Int.add Y.rate");
+  assert.deepEqual(await values(renamed.next), ["#PARSE", "4", "7", "7"]);
 });

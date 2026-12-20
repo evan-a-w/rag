@@ -71,12 +71,24 @@ in Overview, `Orders.amount` reads the binding from Orders, and
 one grid. The source panel shows the module name and stable view ID.
 The module name capitalises the first letter and replaces whitespace with
 underscores. Prefer simple, unique Stag module names. Renaming a view updates parsed module references in source and cells.
-Unresolved or ambiguous references block the edit. Use `cell "orders" "Invoice" "D2"` for a stable ID reference across
+Use `cell "orders" "Invoice" "D2"` for a stable ID reference across
 renames. Entered expressions override input defaults at
 their grid and address. Clear an override to restore its default. Cells
 defined by formulas are read-only. Clear entered cells before deleting their
-grid or replacing them with source formulas. An invalid change leaves the
-previous workbook intact.
+grid or replacing them with source formulas.
+
+### Formula errors
+
+You can save a cell before its dependencies exist. For example, enter
+`salary` and the cell shows `#NAME`. Add `let salary = 5000` above
+`let view` in that view's source. Applying the source recalculates the
+cell and its dependants. Hover over an error or press **E** to read the
+reason and see the original expression.
+
+Missing or ambiguous cell or view references show `#REF`, circular references
+show `#CYCLE`, and malformed cell expressions show `#PARSE`. Quoted text
+such as `"#NAME"` stays ordinary text. View source must still parse and
+define a valid layout.
 
 ### Source editor
 

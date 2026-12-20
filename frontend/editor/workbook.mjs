@@ -1,5 +1,5 @@
 import { parseView, moduleName, operations, viewsOf } from "../../core/source.mjs";
-import { compileViews } from "../../core/plan.mjs";
+import { compileViews, isFault } from "../../core/plan.mjs";
 
 // Retain the last valid symbol table while a path or expression is incomplete.
 export function workspace(book, id) {
@@ -53,20 +53,43 @@ export function workspace(book, id) {
   function analyse(source) {
     current.parsed = parseView(source);
     const draft = views.map((view) => (view[0] === id ? [id, view[1], source, view[3]] : view));
-    const spans = [],
-      origins = new Map();
+    const traced = [];
     const { instructions, values } = compileViews(draft, (key, x, node) => {
-      if (key !== id) return;
+      if (key === id) traced.push({ ...x, node });
+    });
+    // Don't invent Stag types for faults. Omit affected subgraphs and
+    // translate the remaining node numbers to language-server lines.
+    const rows = [],
+      lines = [],
+      faults = new Map();
+    let i = 0;
+    for (const [key, op, a, b] of instructions) {
+      let row;
+      if (op) {
+        if (lines[a] === undefined || lines[b] === undefined) continue;
+        row = [op, lines[a], lines[b]];
+      } else {
+        const value = values[i++];
+        if (isFault(value)) {
+          faults.set(Number(key), value[1]);
+          continue;
+        }
+        row = [Array.isArray(value) ? "int" : typeof value === "boolean" ? "bool" : "string"];
+      }
+      lines[key] = rows.length;
+      rows.push(row);
+    }
+    const issues = [],
+      spans = [],
+      origins = new Map();
+    for (const x of traced) {
+      const node = lines[x.node];
+      if (faults.has(x.node)) issues.push({ ...x, message: faults.get(x.node) });
+      if (node === undefined) continue;
       spans.push({ ...x, node });
       if (x.op || "literal" in x || "input" in x) origins.set(node, x);
-    });
-    let i = 0;
-    const rows = instructions.map(([, op, a, b]) => {
-      if (op) return [op, Number(a), Number(b)];
-      const value = values[i++];
-      return [Array.isArray(value) ? "int" : typeof value === "boolean" ? "bool" : "string"];
-    });
-    return { rows, origins, spans };
+    }
+    return { rows, origins, spans, issues };
   }
   return { complete, definition, analyse };
 }

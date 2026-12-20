@@ -6,7 +6,11 @@ module L = Core.List
 
 module J = Serialization.Json
 
-type value = Int of int | Text of string | Bool of bool | Fault of string
+type value =
+  | Int of int
+  | Text of string
+  | Bool of bool
+  | Fault of string * string
 
 let render value =
   match value with
@@ -14,21 +18,22 @@ let render value =
   | Text s -> J.Text s
   | Bool true -> J.Text "true"
   | Bool false -> J.Text "false"
-  | Fault msg -> J.Text msg
+  | Fault (code, message) -> J.Array [J.Text code; J.Text message]
 
 let parse value =
   match value with
   | J.Text s -> Text s
   | J.Bool b -> Bool b
+  | J.Array [J.Text code; J.Text message] -> Fault (code, message)
   | J.Array [J.Text s] ->
     (match Core.Int.of_string s with
      | Some n -> Int n
-     | None -> Fault "#RANGE")
-  | _ -> Fault "#VALUE"
+     | None -> Fault ("#RANGE", "Integer outside the signed 64-bit range"))
+  | _ -> Fault ("#VALUE", "Invalid value")
 
 let binary op left right =
   match (left, right) with
-  | Fault msg, _ | _, Fault msg -> Fault msg
+  | Fault (code, message), _ | _, Fault (code, message) -> Fault (code, message)
   | Int a, Int b ->
     (match op with
      | "Int.add" -> Int (Int.add a b)
@@ -36,11 +41,12 @@ let binary op left right =
      | "Int.mul" -> Int (Int.mul a b)
      | "Int.div" ->
        (match (a, b) with
-        | _, 0 -> Fault "#DIV/0"
-        | -9223372036854775808, -1 -> Fault "#RANGE"
+        | _, 0 -> Fault ("#DIV/0", "Division by zero")
+        | -9223372036854775808, -1 ->
+          Fault ("#RANGE", "Integer outside the signed 64-bit range")
         | _ -> Int (Int.div a b))
-     | _ -> Fault "#NAME")
-  | _ -> Fault "#TYPE"
+     | _ -> Fault ("#NAME", "Unknown operation"))
+  | _ -> Fault ("#TYPE", "Expected two integers")
 
 (* A program is a topologically ordered list of instructions and a set
    of output addresses. Values travel separately so edits reuse the graph. *)
@@ -60,7 +66,11 @@ let build program =
                 match (a, b) with
                 | Int x, Int y -> Int.equal x y
                 | Bool x, Bool y -> Bool.equal x y
-                | Text x, Text y | Fault x, Fault y -> String.equal x y
+                | Text x, Text y -> String.equal x y
+                | Fault (a, x), Fault (b, y) ->
+                  (match String.equal a b with
+                   | true -> String.equal x y
+                   | false -> false)
                 | _ -> false))
           (Text "")
       in
