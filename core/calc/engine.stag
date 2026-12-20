@@ -6,17 +6,20 @@ module L = Core.List
 
 module J = Serialization.Json
 
-type value = Int of int | Text of string | Fault of string
+type value = Int of int | Text of string | Bool of bool | Fault of string
 
 let render value =
   match value with
   | Int n -> J.Text (Int.to_string n)
   | Text s -> J.Text s
+  | Bool true -> J.Text "true"
+  | Bool false -> J.Text "false"
   | Fault msg -> J.Text msg
 
 let parse value =
   match value with
   | J.Text s -> Text s
+  | J.Bool b -> Bool b
   | J.Array [J.Text s] ->
     (match Core.Int.of_string s with
      | Some n -> Int n
@@ -56,6 +59,7 @@ let build program =
              (fun a b ->
                 match (a, b) with
                 | Int x, Int y -> Int.equal x y
+                | Bool x, Bool y -> Bool.equal x y
                 | Text x, Text y | Fault x, Fault y -> String.equal x y
                 | _ -> false))
           (Text "")

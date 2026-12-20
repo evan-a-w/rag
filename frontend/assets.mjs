@@ -14,6 +14,7 @@ export const assets = new Set([
   "core/book.mjs",
   "core/journal.mjs",
   "core/source.mjs",
+  "core/schema.mjs",
   "core/session.mjs",
   "core/plan.mjs",
   "storage/vault.mjs",

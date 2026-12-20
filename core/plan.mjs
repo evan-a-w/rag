@@ -1,5 +1,5 @@
 import { check, encode, limit } from "./book.mjs";
-import { parseView, parseEntry } from "./source.mjs";
+import { parseView, parseEntry, moduleName, viewsOf } from "./source.mjs";
 
 const key = (...parts) => JSON.stringify(parts);
 const inputKey = (view, name) => key(view, name);
@@ -10,16 +10,24 @@ const position = (view, grid, ref) => key(view, grid, ref);
 export function compile(book) {
   const definitions = new Map(),
     cells = new Map(),
-    overrides = new Map();
+    overrides = new Set(),
+    modules = new Map(),
+    byId = new Map();
   const views = [];
-  for (const [id, title, source, edits] of book[4]) {
+  for (const [id, title, source, edits] of viewsOf(book)) {
     const { names, grids, root } = parseView(source);
-    views.push({ id, title, root, grids: [...grids.keys()] });
+    const view = { id, title, root, grids: [...grids.keys()] };
+    views.push(view);
+    byId.set(id, view);
+    const module = moduleName(title);
+    if (module) modules.set(module, modules.has(module) ? null : view);
     for (const [name, x] of names) definitions.set(inputKey(id, name), { id, x });
     for (const [grid, fixed] of grids) {
       for (const [ref, x] of fixed) {
         const input = names.get(x.name)?.input;
-        const entry = { id, grid, ref, x, locked: input === undefined };
+        const expression =
+          input === undefined ? x.source : Array.isArray(input) ? input[0] : JSON.stringify(input);
+        const entry = { id, grid, ref, x, expression, locked: input === undefined };
         if (!entry.locked) entry.slot = inputKey(id, x.name);
         cells.set(position(id, grid, ref), entry);
       }
@@ -30,10 +38,9 @@ export function compile(book) {
       const entry = cells.get(k);
       check(!entry?.locked, "Clear the edited cell before defining a formula there");
       if (entry) {
-        const initial = definitions.get(entry.slot).x.input;
         check(!overrides.has(entry.slot), "Only one edit location per input is allowed");
-        if (Array.isArray(initial)) check(/^-?\d+$/.test(raw), "Expected an integer");
-        overrides.set(entry.slot, Array.isArray(initial) ? [raw] : raw);
+        overrides.add(entry.slot);
+        definitions.set(entry.slot, { id, grid, x: parseEntry(raw) });
       } else {
         cells.set(k, { id, grid, ref, x: parseEntry(raw), locked: false });
       }
@@ -68,18 +75,26 @@ export function compile(book) {
     const entry = definitions.get(k) ?? cells.get(k);
     check(entry, "Unknown binding or cell " + k);
     visiting.add(k);
-    const node = lower(entry.x, entry, depth + 1, k);
+    const node = lower(entry.x, entry, depth + 1);
     visiting.delete(k);
     cache.set(k, node);
     return node;
   }
-  function lower(x, entry, depth, k) {
+  function lower(x, entry, depth) {
     check(depth < 128, "Dependency chain too deep");
     if ("literal" in x) return literal(x.literal);
-    if ("input" in x) return literal(overrides.get(k) ?? x.input);
+    if ("input" in x) return literal(x.input);
     if (x.op) return emit(x.op, lower(x.a, entry, depth + 1), lower(x.b, entry, depth + 1));
     if (x.name) return resolve(inputKey(entry.id, x.name), depth);
-    if (x.here) return resolve(position(entry.id, entry.grid, x.here), depth);
+    if (x.here || x.path) {
+      const view = x.path ? modules.get(x.path[0]) : byId.get(entry.id);
+      check(view !== null, "Ambiguous view name " + x.path?.[0]);
+      check(view, "Unknown view " + x.path?.[0]);
+      if (x.path && /^[a-z_]/.test(x.member)) return resolve(inputKey(view.id, x.member), depth);
+      const grid = x.path ? x.path[1] : entry.grid;
+      check(grid || view.grids.length === 1, "Specify the grid name in " + view.title);
+      return resolve(position(view.id, grid ?? view.grids[0], x.member ?? x.here), depth);
+    }
     return resolve(position(...x.ref), depth);
   }
   for (const k of definitions.keys()) resolve(k, 0);
@@ -89,7 +104,13 @@ export function compile(book) {
   encode(request);
   return {
     views,
-    cells: [...cells.values()].map(({ id, grid, ref, locked }) => ({ id, grid, ref, locked })),
+    cells: [...cells.values()].map(({ id, grid, ref, locked, expression }) => ({
+      id,
+      grid,
+      ref,
+      locked,
+      expression,
+    })),
     outputs,
     indices,
     message: JSON.stringify(request),

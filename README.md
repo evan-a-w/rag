@@ -23,9 +23,9 @@ Open **http://127.0.0.1:8080** for an in-memory local workbook. To run a
 shared workbook open the private link printed by the server in two tabs.
 Anyone with that link and access to the server can read and change the
 whole workbook. Reopen the original private link after a reload. Stop with
-Ctrl-C. Save a snapshot before closing. Persistence is opt-in. No database or key is needed to run Rag. Each
-server gets a fresh, independent workbook unless you supply `RAG_FILE`.
-Encrypted downloads work with or without a database.
+Ctrl-C. Save a snapshot before closing. Persistence is opt-in. Each
+server gets a fresh workbook unless you supply `RAG_FILE`. Encrypted
+downloads work independently of server storage.
 
 The first compiler build can take a
 while. Tested on Linux with Stag `355ac33a` and Sink `805a1bf`. The compiler
@@ -34,8 +34,10 @@ flake supports Apple Silicon. On Intel Macs use a Linux VM.
 ## Try the web editor
 
 Change B2 in Invoice to 5. Switch to Overview and see the subtotal change
-to 15. Try `=Int.add B2 C2` in an empty Invoice cell. Prefix literal text
-with an apostrophe to prevent formula or number parsing. Use arrow keys
+to 15. Try `Int.add price count` or `Int.add B2 C2` in an empty Invoice
+cell. Every nonempty cell is an expression. Enter `42` for a number,
+`"42"` for text or `"Notebooks"` for a label. Omit the equals sign.
+Use arrow keys
 to navigate, Enter or double click to edit, Escape to cancel, and Delete to
 clear. Paste a tab-separated rectangle as a single atomic edit.
 
@@ -51,15 +53,21 @@ let view = hbox [
 ]
 ```
 
-Use `cell "orders" "Invoice" "D2"` for a cross-view reference. The source
-panel shows the stable view ID. Entered values override input defaults at
+Cells and source share the same names and expression parser. For example,
+in Overview, `Orders.amount` reads the binding from Orders, and
+`Orders.Invoice.D2` reads the cell. `Overview.B1` works for a view with
+one grid. The source panel shows the module name and stable view ID.
+The module name capitalises the first letter and replaces whitespace with
+underscores. Prefer simple, unique Stag module names. Renaming a view updates parsed module references in source and cells.
+Unresolved or ambiguous references block the edit. Use `cell "orders" "Invoice" "D2"` for a stable ID reference across
+renames. Entered expressions override input defaults at
 their grid and address. Clear an override to restore its default. Cells
 defined by formulas are read-only. Clear entered cells before deleting their
 grid or replacing them with source formulas. An invalid change leaves the
 previous workbook intact.
 
 The live editor parses a **limited subset** in [core/source.mjs](core/source.mjs).
-It accepts text, signed 64-bit integers, `input`, names, `Int.add`, `Int.sub`,
+It accepts quoted text, booleans, signed 64-bit integers, `input`, names, `Int.add`, `Int.sub`,
 `Int.mul`, `Int.div`, cell references, `hbox`, `vbox` and `cells`. The Stag
 calculator builds a Sink graph, reusing nodes for value-only changes.
 The editor never runs arbitrary code. Full Stag syntax, typed user functions
@@ -79,8 +87,9 @@ is a separate path for trusted Stag files.
    A shared session accepts matching changes, keeping its own identity.
 
 The server keeps state in memory unless configured for [encrypted disk
-storage](docs/state.md). Browser files and the optional SQLite database
-are encrypted at rest. The running app sees plaintext. Use test data until
+storage](docs/state.md). The server appends encrypted changes to a log. A separate
+process periodically replaces the portable `.rag` document. Run
+`npm ci --ignore-scripts` before using server persistence. The running app sees plaintext. Use test data until
 the design has had security review. There is no protection against a
 compromised host or replacing a complete file with an old authentic copy.
 
@@ -133,7 +142,7 @@ and the prefix `__rag_` are reserved.
 [core/](core) holds the workbook format, reducer, journal, view planning,
 Stag calculator and macro library. [frontend/](frontend) contains the editor,
 grid and replica. [backend/](backend) owns the loopback server and worker.
-[storage/](storage) handles encrypted files and SQLite.
+[storage/](storage) handles documents, the append-only log and the snapshot process.
 
 Use sibling checkouts as above. Tests use Node 24. Run
 

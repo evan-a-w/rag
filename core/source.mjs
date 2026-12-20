@@ -1,6 +1,6 @@
 // Portable editor subset until Stag exposes its parser at runtime.
 // This only produces data. Never execute workbook source in the host.
-import { check, address, id } from "./book.mjs";
+import { check, address, id } from "./schema.mjs";
 
 export const blank = 'let view = cells "Sheet" []';
 export const sample = `let price = input 12
@@ -18,20 +18,15 @@ let view = vbox [
   ]
 ]`;
 export const example = () => [
-  ["orders", "Orders", sample, [["Invoice", "A2", "Notebooks"]]],
-  [
-    "overview",
-    "Overview",
-    'let view = cells "Totals" [("A1", "Orders"); ("B1", cell "orders" "Invoice" "D2")]',
-    [],
-  ],
+  ["orders", "Orders", sample, [["Invoice", "A2", '"Notebooks"']]],
+  ["overview", "Overview", 'let view = cells "Totals" [("A1", "Orders"); ("B1", Orders.amount)]', []],
 ];
 
 const integer = /^-?\d+$/;
 const name = /^[a-z_][a-zA-Z0-9_]*$/;
 const ops = new Set(["Int.add", "Int.sub", "Int.mul", "Int.div"]);
 
-function reader(source) {
+function reader(source, onModule) {
   const token = /\s+|\(\*[\s\S]*?\*\)|"(?:[^"\\]|\\.)*"|-?\d+|[a-zA-Z_][\w.]*|[\[\]();,=]|./gy;
   let t,
     line = 1;
@@ -73,8 +68,10 @@ function reader(source) {
   function expr(depth = 0) {
     check(depth <= 48, "Expression too deep");
     if (t?.[0].startsWith('"')) return { literal: string() };
+    const start = t?.index;
     const word = take();
     if (integer.test(word)) return { literal: [word] };
+    if (word === "true" || word === "false") return { literal: word === "true" };
     if (word === "(") {
       const x = expr(depth + 1);
       take(")");
@@ -83,6 +80,17 @@ function reader(source) {
     if (ops.has(word)) return { op: word, a: expr(depth + 1), b: expr(depth + 1) };
     if (word === "cell") return { ref: [string(), string(), string()] };
     if (address(word)) return { here: word };
+    if (/^[A-Z]\w*\./.test(word)) {
+      const parts = word.split(".");
+      const member = parts.pop();
+      check(
+        (parts.length === 1 && (name.test(member) || address(member))) ||
+          (parts.length === 2 && id(parts[1]) && address(member)),
+        "Invalid module path at " + at(),
+      );
+      onModule?.(parts[0], start);
+      return { path: parts, member };
+    }
     check(name.test(word), "Unsupported expression at " + at());
     return { name: word };
   }
@@ -107,7 +115,9 @@ function reader(source) {
         take("(");
         const ref = string();
         take(",");
+        const start = t?.index;
         const x = expr();
+        x.source = source.slice(start, t?.index).trimEnd();
         take(")");
         check(address(ref) && !fixed.has(ref), "Invalid or duplicate address");
         fixed.set(ref, x);
@@ -125,13 +135,13 @@ function reader(source) {
         return { names, grids, root };
       }
       check(
-        name.test(key) && !names.has(key) && !["input", "cell", "let"].includes(key),
+        name.test(key) && !names.has(key) && !["input", "cell", "let", "true", "false"].includes(key),
         "Invalid or duplicate binding at " + at(),
       );
       const input = t?.[0] === "input";
       if (input) step();
       const x = expr();
-      check(!input || Object.hasOwn(x, "literal"), "Inputs need an integer or text literal");
+      check(!input || Object.hasOwn(x, "literal"), "Inputs need a literal");
       names.set(key, input ? { input: x.literal } : x);
     }
   }
@@ -146,8 +156,59 @@ function reader(source) {
 }
 
 export const parseView = (source) => reader(source).view();
-export function parseEntry(raw) {
-  if (raw.startsWith("=")) return reader(raw.slice(1)).formula();
-  if (raw.startsWith("'")) return { literal: raw.slice(1) };
-  return { literal: integer.test(raw) ? [raw] : raw };
+export const parseEntry = (source) => reader(source).formula();
+
+export function moduleName(title) {
+  const word = title.trim().replace(/\s+/g, "_");
+  if (!/^[A-Za-z]\w*$/.test(word)) return null;
+  return word[0].toUpperCase() + word.slice(1);
+}
+
+// Keep old digests verifiable. Convert v1 raw text only for display and
+// when taking the first v2 edit, after any legacy diffs have replayed.
+export function viewsOf(book) {
+  if (book[0] === "rag/2") return book[4];
+  return book[4].map(([key, title, source, edits]) => {
+    const { names, grids } = parseView(source);
+    const cells = edits.map(([grid, ref, raw]) => {
+      const variable = grids.get(grid)?.get(ref)?.name;
+      const initial = names.get(variable)?.input;
+      let expr;
+      if (typeof initial === "string") expr = JSON.stringify(raw);
+      else if (integer.test(raw)) expr = raw;
+      else if (raw.startsWith("=")) expr = raw.slice(1);
+      else expr = JSON.stringify(raw.startsWith("'") ? raw.slice(1) : raw);
+      return [grid, ref, expr];
+    });
+    return [key, title, source, cells];
+  });
+}
+
+// Rebind paths by the original view identity, once per atomic batch.
+// Parser spans preserve comments, string literals and original formatting.
+export function renameModules(previous, views) {
+  const titles = new Map(views.map(([id, title]) => [id, moduleName(title)]));
+  const changes = new Map();
+  for (const [id, title] of previous) {
+    const from = moduleName(title);
+    if (from && titles.has(id) && titles.get(id) !== from) changes.set(from, titles.get(id));
+  }
+  if (!changes.size) return;
+  function update(source, mode) {
+    let start = 0;
+    const chunks = [];
+    reader(source, (name, offset) => {
+      if (!changes.has(name)) return;
+      const to = changes.get(name);
+      check(to && to !== "Int", "Use a valid module name for a referenced view");
+      chunks.push(source.slice(start, offset), to);
+      start = offset + name.length;
+    })[mode]();
+    chunks.push(source.slice(start));
+    return chunks.join("");
+  }
+  for (const view of views) {
+    view[2] = update(view[2], "view");
+    for (const entry of view[3]) entry[2] = update(entry[2], "formula");
+  }
 }

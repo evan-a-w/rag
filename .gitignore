@@ -12,6 +12,9 @@ node_modules/
 /backend/worker/engine.mjs
 /backend/worker/engine.exe
 *.rag
+*.rag.log
+*.rag.log.reader.lock
+*.rag.*.tmp
 *.sqlite
 *.sqlite-*
 *.rag-key

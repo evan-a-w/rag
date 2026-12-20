@@ -1,3 +1,4 @@
+import { isSnapshot } from "./schema.mjs";
 import { check, head, replay, restore, limit, encode } from "./book.mjs";
 
 // A checkpoint plus a bounded ordered suffix. On compaction peers older
@@ -10,7 +11,7 @@ export function archive(journal) {
   return journal.patches.length ? ["journal/1", journal.base, journal.patches] : journal.base;
 }
 export async function recover(record) {
-  if (record?.[0] === "rag/1") return checkpoint(await restore(record));
+  if (isSnapshot(record)) return checkpoint(await restore(record));
   check(
     Array.isArray(record) && record.length === 3 && record[0] === "journal/1",
     "Unsupported journal",
