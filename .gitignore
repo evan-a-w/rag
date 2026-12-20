@@ -13,6 +13,7 @@ node_modules/
 /backend/worker/engine.exe
 *.rag
 *.rag.log
+*.rag.writer
 *.rag.log.reader.lock
 *.rag.*.tmp
 *.sqlite

@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Rag Workbook",
+  "short_name": "Rag",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#126451",
+  "background_color": "#f5f6f3",
+  "icons": [
+    {
+      "src": "/frontend/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/frontend/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ export function mount(element, value, { replica, id, jump, feedback }) {
     theme: "rag",
     automaticLayout: true,
     minimap: { enabled: false },
-    fontSize: 14,
+    fontSize: matchMedia("(pointer: coarse)").matches ? 16 : 14,
     lineHeight: 22,
     lineNumbersMinChars: 3,
     tabSize: 2,

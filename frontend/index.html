@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#126451" />
+    <link rel="manifest" href="/frontend/rag.webmanifest" />
+    <link rel="apple-touch-icon" href="/frontend/icon-192.png" />
     <title>Rag · Workbook</title>
     <link rel="stylesheet" href="/vendor/editor/editor.css" />
     <link rel="stylesheet" href="/frontend/style.css" />
@@ -43,9 +46,35 @@
         </aside>
       </div>
       <footer>
-        <span id="status" role="status">Opening…</span><button id="help">? for help</button>
+        <span id="syncState" role="status"></span>
+        <span id="status" role="status">Opening…</span>
+        <div id="touchBar">
+          <button id="touchView" aria-label="Switch view">Views</button
+          ><button id="touchEdit">Edit cell</button>
+        </div>
+        <button id="help">? for help</button>
       </footer>
     </main>
+    <dialog id="unlock" aria-labelledby="unlockTitle">
+      <form id="login">
+        <strong id="unlockTitle">Unlock workbook</strong>
+        <p id="loginInfo"></p>
+        <label
+          >Passphrase<input id="secret" type="password" required autocomplete="off" minlength="12"
+        /></label>
+        <label id="repeatLabel"
+          >Repeat passphrase<input id="repeatSecret" type="password" autocomplete="off"
+        /></label>
+        <label id="keepLabel"
+          ><input type="checkbox" id="keep" /> Keep encrypted offline copy on this device</label
+        >
+        <p role="status"></p>
+        <div class="actions">
+          <button type="button" id="localOnly">Local workbook</button
+          ><button class="primary">Open</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="shortcuts" aria-labelledby="helpTitle">
       <div class="heading">
         <strong id="helpTitle">Keyboard shortcuts</strong
@@ -102,13 +131,17 @@
           id="entry"
           spellcheck="false"
           autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          enterkeyhint="done"
           aria-label="Cell expression"
           maxlength="8192"
         />
         <p id="hint"></p>
         <p role="status"></p>
         <div class="actions">
-          <button type="button" data-close>Cancel</button
+          <button type="button" id="clearCell">Clear</button
+          ><button type="button" data-close>Cancel</button
           ><button class="primary" id="saveCell">Save</button>
         </div>
       </form>
@@ -139,6 +172,10 @@
             autocomplete="off"
             placeholder="Leave blank when opening"
         /></label>
+        <button type="button" id="remember">Keep encrypted offline copy</button>
+        <button type="button" id="forget">Forget device copy</button>
+        <p id="deviceInfo"></p>
+        <button type="button" id="useServer" hidden>Discard pending edits and reload server copy</button>
         <div class="actions">
           <button value="snapshot" class="primary">Save snapshot</button
           ><button id="delta" value="changes">Save changes</button>
@@ -147,6 +184,8 @@
         <hr />
         <label>Snapshot or changes<input type="file" id="file" accept=".rag" /></label>
         <button value="open">Open file</button>
+        <hr />
+        <button type="button" id="join">Open private session link</button>
         <p id="fileMessage" role="status"></p>
       </form>
     </dialog>

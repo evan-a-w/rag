@@ -1,0 +1,14 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$RAG_PRIVATE_IP}:8443 {
+	bind {$RAG_PRIVATE_IP}
+	tls internal
+	reverse_proxy 127.0.0.1:8080
+}
