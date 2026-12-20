@@ -1,6 +1,5 @@
 import { check, head, replay, restore, limit } from "../core/book.mjs";
 import { readDocument } from "../storage/document.mjs";
-import { openLog } from "../storage/log.mjs";
 import { objectName } from "./store.mjs";
 import { createKeys, digest, inspect, open, seal, unwrap } from "./envelope.mjs";
 
@@ -112,6 +111,8 @@ export async function archiveReader({
   }
   // A failure is fatal to this reader. On restart, resume at the last
   // published state and collect any outstanding batches from the live log.
+  // Standalone recovery needs only Node, without the platform file-locking addon.
+  const { openLog } = await import("../storage/log.mjs");
   const log = await openLog(path + ".log", password, state, "archive", collect);
   let journal = log.journal;
   return {
