@@ -1,0 +1,139 @@
+module E = Stag.Expr
+
+module T = Stag.Toplevel
+
+module L = Core.List
+
+type kind = Input | Formula
+
+let state = "__rag_state"
+let reader = "__rag_reader"
+
+let check_name name =
+  match Core.String.starts_with "__rag_" name with
+  | true -> raise (Failure "Names starting with __rag_ are reserved")
+  | false -> ()
+
+let lookup env name =
+  match env with
+  | [] -> None
+  | Cons *((key, kind), rest) ->
+    match String.equal key name with
+    | true -> Some kind
+    | false -> lookup rest name
+
+let call path args = E.apply (E.var path) args
+
+let read name kind =
+  let node =
+    match kind with
+    | Input -> call ".Sink.Incr.Var.watch" [E.var name]
+    | Formula -> E.var name
+  in
+  E.Yield_from (Ptr.make (call ".Sink.Incr.read" [node], E.var reader))
+
+(* Only rewrite references to earlier declarations. Stag resolves all
+   other references, including ordinary functions in the surrounding file. *)
+let rewrite env expr =
+  match expr with
+  | E.Lit _ -> expr
+  | E.Var (Stag.Path.Name name, _) ->
+    (check_name name;
+     match lookup env name with
+     | None -> expr
+     | Some kind -> read name kind)
+  | E.Var (_, _) -> expr
+  | E.App _ ->
+    (* Finish reads before partially applying a curried function. A
+       suspended Sink frame must be copyable, and closures aren't. *)
+    let collect f args =
+      match f with
+      | E.App *(g, x) -> collect g (Cons (Box.make (x, args)))
+      | E.Var (_, _) ->
+        let arg i = String.append "__rag_arg" (Int.to_string i) in
+        let bind i x = (arg i, rewrite env x) in
+        let bindings = L.mapi bind args in
+        let vars =
+          L.map (fun pair -> match pair with key, _ -> E.var key) bindings
+        in
+        let add pair body =
+          match pair with key, rhs -> E.let_ key [] rhs body
+        in
+        L.fold_right add bindings (E.apply (rewrite env f) vars)
+      | _ -> raise (Failure "Rag calls need a named function")
+    in
+    collect expr []
+  | E.Tuple xs -> E.Tuple (L.map (rewrite env) xs)
+  | E.Construct (path, xs) -> E.Construct (path, L.map (rewrite env) xs)
+  | E.Match *(x, arms) ->
+    let arm (pair : Stag.Pattern.t * E.t) =
+      match pair with
+      | pattern, body ->
+        let scope =
+          match pattern with
+          | Stag.Pattern.Var name ->
+            check_name name;
+            L.filter
+              (fun entry ->
+                 match entry with key, _ -> Bool.not (String.equal key name))
+              env
+          | Stag.Pattern.Any
+          | Stag.Pattern.Lit _
+          | Stag.Pattern.Construct (_, []) ->
+            env
+          | _ -> raise (Failure "Rag needs a simple match pattern")
+        in
+        (pattern, rewrite scope body)
+    in
+    E.match_ (rewrite env x) (L.map arm arms)
+  | _ ->
+    raise (Failure "Unsupported Rag formula. Define helpers outside the block.")
+
+let binding env expr =
+  match expr with
+  | E.App *(E.Var (Stag.Path.Name "input", _), initial) ->
+    (Input, call ".Sink.Incr.Var.create" [E.var state; initial])
+  | _ ->
+    let body =
+      E.Coroutine
+        (Ptr.make
+           {
+             `arg = Stag.Pattern.Var reader;
+             `arg_annot = Stag.Annot.none;
+             `ret_annot = None;
+             `body = rewrite env expr;
+             `unboxed_closure = false;
+           })
+    in
+    (Formula, call ".Sink.Incr.node" [E.var state; body])
+
+let build env items =
+  match items with
+  | [T.Let ("view", [], [], annot, body)] ->
+    (match (annot.`ty, annot.`mode) with
+     | None, None -> body
+     | _ -> raise (Failure "The view must be unannotated"))
+  | Cons *(T.Let (name, [], [], annot, expr), rest) ->
+    (check_name name;
+     (match name with
+      | "view" -> raise (Failure "The view must be last")
+      | "input" -> raise (Failure "The name input is reserved")
+      | _ -> ());
+     (match (lookup env name, annot.`ty, annot.`mode) with
+      | Some _, _, _ ->
+        raise (Failure (String.append "Duplicate binding " name))
+      | None, None, None -> ()
+      | _ -> raise (Failure "Rag bindings must be unannotated"));
+     match binding env expr with
+     | kind, rhs ->
+       E.Let_nonrec
+         (Ptr.make
+            (name,
+             [],
+             [],
+             Stag.Annot.none,
+             rhs,
+             build (Cons (Box.make ((name, kind), env))) rest)))
+  | _ -> raise (Failure "Expected Rag bindings ending in let view")
+
+let define name items = [T.let_ name [state] (build [] items)]

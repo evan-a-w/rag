@@ -1,0 +1,10 @@
+type cell
+type t
+type error = Missing | Read_only | Invalid_value
+
+val address : string -> option[int * int]
+val input : ('a -> string) -> (string -> option['a]) -> Sink.Incr.Var.t['a] -> cell
+val formula : ('a -> string) -> Sink.Incr.t['a] -> cell
+val create : list[string * cell] -> t
+val display : t -> string -> option[Sink.Incr.t[string]]
+val edit : t -> string -> string -> result[unit, error]
