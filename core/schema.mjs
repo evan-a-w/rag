@@ -1,3 +1,4 @@
+export const languageNodeLimit = 2048;
 export function check(ok, message = "Invalid workbook data") {
   if (!ok) throw new Error(message);
 }

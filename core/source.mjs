@@ -24,11 +24,13 @@ export const example = () => [
 
 const integer = /^-?\d+$/;
 const name = /^[a-z_][a-zA-Z0-9_]*$/;
-const ops = new Set(["Int.add", "Int.sub", "Int.mul", "Int.div"]);
+export const operations = Object.freeze(["Int.add", "Int.sub", "Int.mul", "Int.div"]);
+const ops = new Set(operations);
 
 function reader(source, onModule) {
   const token = /\s+|\(\*[\s\S]*?\*\)|"(?:[^"\\]|\\.)*"|-?\d+|[a-zA-Z_][\w.]*|[\[\]();,=]|./gy;
   let t,
+    lastEnd,
     line = 1;
   function step() {
     do {
@@ -44,6 +46,7 @@ function reader(source, onModule) {
       "Expected " + (expected || "expression") + " at " + at(),
     );
     const word = t[0];
+    lastEnd = t.index + word.length;
     step();
     return word;
   };
@@ -66,6 +69,11 @@ function reader(source, onModule) {
     return xs;
   }
   function expr(depth = 0) {
+    const start = t?.index;
+    const x = expression(depth);
+    return { ...x, start, end: lastEnd };
+  }
+  function expression(depth) {
     check(depth <= 48, "Expression too deep");
     if (t?.[0].startsWith('"')) return { literal: string() };
     const start = t?.index;
@@ -127,6 +135,7 @@ function reader(source, onModule) {
     }
     for (;;) {
       take("let");
+      const definition = t?.index;
       const key = take();
       take("=");
       if (key === "view") {
@@ -142,11 +151,18 @@ function reader(source, onModule) {
       if (input) step();
       const x = expr();
       check(!input || Object.hasOwn(x, "literal"), "Inputs need a literal");
-      names.set(key, input ? { input: x.literal } : x);
+      names.set(key, { ...(input ? { input: x.literal, start: x.start, end: x.end } : x), definition });
     }
   }
   return {
-    view,
+    view() {
+      try {
+        return view();
+      } catch (error) {
+        error.offset = t?.index ?? source.length;
+        throw error;
+      }
+    },
     formula() {
       const x = expr();
       end();

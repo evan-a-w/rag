@@ -4,20 +4,29 @@ import { session } from "../core/session.mjs";
 import { example } from "../core/source.mjs";
 
 function remote(token) {
-  async function call(body, base) {
+  let enabled = false;
+  async function call(body, base, path = "/sync", signal) {
     const headers = { authorization: "Bearer " + token };
     if (base) headers["x-rag-head"] = base;
     if (body) headers["content-type"] = "application/json";
-    const response = await fetch("/sync", {
+    const response = await fetch(path, {
+      signal,
       method: body ? "POST" : "GET",
       headers,
       body: body ? encode(body) : undefined,
       cache: "no-store",
     });
     if (!response.ok) throw new Error((await response.text()) || "Reopen the private session link");
+    enabled = response.headers.get("x-rag-language") === "stag";
     return response.status === 204 ? null : response.json();
   }
-  return { read: (base) => call(null, base), submit: (patches) => call(patches) };
+  return {
+    get inspect() {
+      return enabled ? (body, signal) => call(body, null, "/language", signal) : undefined;
+    },
+    read: (base) => call(null, base),
+    submit: (patches) => call(patches),
+  };
 }
 
 export async function connect(token, initial) {
@@ -45,6 +54,7 @@ export async function connect(token, initial) {
   }
   await receive(await link.read());
   return {
+    inspect: link.inspect,
     get state() {
       return journal.state;
     },

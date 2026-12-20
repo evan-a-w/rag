@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { inspect } from "./language.mjs";
 import { calculator } from "./calculator.mjs";
 import { create, limit } from "../core/book.mjs";
 import { session } from "../core/session.mjs";
@@ -10,7 +11,7 @@ import { example } from "../core/source.mjs";
 
 import { assets } from "../frontend/assets.mjs";
 
-export async function start({ port = 0, mode = "js", disk } = {}) {
+export async function start({ port = 0, mode = "js", disk, lsp = process.env.RAG_LSP } = {}) {
   const worker = calculator(mode);
   const token = randomBytes(32).toString("hex");
   let authority;
@@ -21,7 +22,8 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
     await disk?.close();
     throw err;
   }
-  let origin;
+  let origin,
+    running = 0;
   const server = createServer(async (req, res) => {
     const nonce = randomBytes(18).toString("base64");
     const send = (code, data = "", type = "text/plain") => {
@@ -31,7 +33,7 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
         "referrer-policy": "no-referrer",
         "x-content-type-options": "nosniff",
         "content-security-policy":
-          "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; script-src 'self' 'nonce-" +
+          "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'nonce-" +
           nonce +
           "'",
       });
@@ -43,10 +45,12 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
         (req.headers.origin && req.headers.origin !== origin)
       )
         return send(403);
-      if (req.url === "/sync") {
+      const language = req.url === "/language";
+      if (req.url === "/sync" || language) {
         if (req.headers.authorization !== "Bearer " + token) return send(401);
         let update;
-        if (req.method === "GET") update = authority.read(req.headers["x-rag-head"]);
+        if (lsp) res.setHeader("x-rag-language", "stag");
+        if (!language && req.method === "GET") update = authority.read(req.headers["x-rag-head"]);
         else if (req.method === "POST" && req.headers["content-type"] === "application/json") {
           const chunks = [];
           let n = 0;
@@ -55,23 +59,37 @@ export async function start({ port = 0, mode = "js", disk } = {}) {
             if (n > limit) return send(413);
             chunks.push(bytes);
           }
-          update = await authority.submit(
-            JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks))),
+          const body = JSON.parse(
+            new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks)),
           );
+          if (language) {
+            if (!lsp) return send(204);
+            if (running >= 2) return send(429);
+            const controller = new AbortController();
+            res.once("close", () => controller.abort());
+            running++;
+            try {
+              update = await inspect(lsp, body, controller.signal);
+            } finally {
+              running--;
+            }
+          } else update = await authority.submit(body);
         } else return send(405);
         if (update === null) return send(204);
         return send(200, JSON.stringify(update), "application/json");
       }
       const file = req.url === "/" ? "frontend/index.html" : req.url.slice(1);
       if (req.method !== "GET" || !assets.has(file)) return send(404);
-      const mime = file.endsWith(".mjs")
-        ? "text/javascript"
-        : file.endsWith(".css")
-          ? "text/css"
-          : "text/html";
+      const mime =
+        file.endsWith(".mjs") || file.endsWith(".js")
+          ? "text/javascript"
+          : file.endsWith(".css")
+            ? "text/css"
+            : "text/html";
       const content = await readFile(new URL("../" + file, import.meta.url));
       send(200, mime === "text/html" ? content.toString().replace("rag-imports", nonce) : content, mime);
     } catch (err) {
+      if (req.url === "/language") return send(503, "Stag language server unavailable");
       if (req.url !== "/sync") return send(500, "Unable to load application");
       send(409, err instanceof SyntaxError || err.code ? "Could not apply changes" : err.message);
     }

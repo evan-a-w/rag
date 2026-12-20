@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 // Both modes expose precisely these modules. Never serve the project tree.
 export const assets = new Set([
   "frontend/index.html",
+  "vendor/editor/editor.js",
+  "vendor/editor/worker.js",
+  "vendor/editor/editor.css",
   "frontend/style.css",
   "frontend/app.mjs",
   "frontend/grid.mjs",
