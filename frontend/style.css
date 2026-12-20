@@ -232,25 +232,38 @@ td[aria-selected="true"] {
   background: #e6f5ea;
 }
 aside {
+  min-width: 0;
   padding: 18px;
-  width: min(44%, 500px);
+  width: min(52%, 660px);
 }
-aside input,
-textarea,
+aside > input,
 dialog input {
   display: block;
   width: 100%;
   margin: 14px 0;
 }
-textarea {
-  min-height: 390px;
-  resize: vertical;
-  font:
-    13px/1.65 ui-monospace,
-    monospace;
-  background: #f9faf7;
-  tab-size: 2;
+#source {
+  height: clamp(330px, 52vh, 700px);
+  border: 1px solid var(--line);
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: 6px;
 }
+#feedback {
+  font-size: 12px;
+  margin-bottom: 10px;
+  color: #4c695f;
+}
+#feedback.error {
+  color: #943529;
+}
+#source textarea,
+#source input {
+  padding: 0;
+  border-radius: 0;
+  outline: none;
+}
+
 footer,
 p,
 small {

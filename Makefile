@@ -1,3 +1,4 @@
+STAG_ROOT ?= ../stag
 STAG_BUILD ?= ../stag/_build/default/bin/stag_build/main.exe
 
 SINK ?= ../sink/sink
@@ -23,6 +24,7 @@ example: deps
 
 .PHONY: web local-web static serve worker-native
 local-web: deps
+	STAG_ROOT="$(STAG_ROOT)" node frontend/editor/build.mjs
 	mkdir -p vendor/web
 	cp $(STAG_WEB)/web/browser-host.mjs vendor/web/
 	$(STAG_BUILD) compile local_engine --target=js -o frontend/local/engine.mjs

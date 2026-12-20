@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { sample } from "../core/source.mjs";
 import { start } from "../backend/main.mjs";
 
 test("shared edits, local-only execution, source and encrypted recovery", async (t) => {
@@ -46,6 +47,30 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await edit(a, "Invoice C2", "Int.add 1 3");
   await wait(b, "Totals B2", "500");
   assert.equal((await fetch(service.origin + "/sync")).status, 401);
+  assert.equal((await fetch(service.origin + "/language", { method: "POST" })).status, 401);
+  await b.click("#code");
+  await b.keyboard.press("Control+End");
+  for (let i = 0; i < 5; i++) await b.keyboard.press("ArrowLeft");
+  await b.keyboard.press("F12");
+  await b.waitForFunction(() => document.querySelector("#name").value === "Orders");
+  if (process.env.RAG_LSP) {
+    await b.getByText("Stag checked", { exact: true }).waitFor();
+    await b.locator("#source .view-lines").getByText("price", { exact: true }).nth(1).hover();
+    await b
+      .locator(".monaco-hover")
+      .filter({ hasText: /expression.*int/ })
+      .waitFor();
+    await b.mouse.move(0, 0);
+    await b.keyboard.press("Control+a");
+    await b.keyboard.insertText(sample.replace("Int.mul price count", 'Int.mul price "wrong"'));
+    await b
+      .locator("#feedback")
+      .filter({ hasText: /type string/ })
+      .waitFor();
+    await b.waitForSelector("#source .squiggly-error");
+    b.once("dialog", (d) => d.accept());
+  }
+  await b.click("#close");
   const p = await open(service.origin);
   assert.equal(await cell(p, "Invoice D2").textContent(), "36");
   const calls = [];
@@ -81,13 +106,23 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   await load(changes);
   await wait(p, "Invoice A3", "19");
   await p.click("#code");
-  const src = await p.inputValue("#source");
-  await p.fill("#source", "let view = unsupported");
+  async function replace(source) {
+    await p.keyboard.press("Control+a");
+    await p.keyboard.insertText(source);
+  }
+  await p.waitForSelector("#source .view-lines .view-line span span");
+  await replace("let view = unsupported");
+  await p.waitForSelector("#feedback:not(:empty)");
   await p.click("#apply");
   await p.waitForSelector("#status.error");
   assert.equal(await cell(p, "Invoice D2").textContent(), "84");
-  assert.equal(await p.inputValue("#source"), "let view = unsupported");
-  await p.fill("#source", src.replace("Int.mul", "Int.add"));
+  assert.match(await p.locator("#source .view-lines").textContent(), /unsupported/);
+  await p.click("#source .view-line");
+  await replace("let x = Orders.");
+  await p.keyboard.press("Control+Space");
+  await p.locator(".suggest-widget").getByText("amount", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await replace(sample.replace("Int.mul", "Int.add"));
   await p.click("#apply");
   await wait(p, "Invoice D2", "19");
   await edit(p, "Notes A2", '"☘ café"');
@@ -113,6 +148,9 @@ test("shared edits, local-only execution, source and encrypted recovery", async 
   p.once("dialog", (d) => d.accept());
   await p.click("#remove");
   await wait(p, "Invoice A3", "19");
-  assert.deepEqual(calls, []);
+  assert.deepEqual(
+    calls.filter((url) => url !== service.origin + "/vendor/editor/worker.js"),
+    [],
+  );
   assert.deepEqual(errors, []);
 });

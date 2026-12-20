@@ -1,3 +1,4 @@
+import { mount } from "../vendor/editor/editor.js";
 import { isSnapshot } from "../core/schema.mjs";
 import { connect } from "./replica.mjs";
 import { column, coordinate, node, render } from "./grid.mjs";
@@ -17,8 +18,11 @@ let replica,
   busy = false,
   unsaved = false,
   editing = false;
+let sourceEditor;
 const canvas = $("canvas");
 function hideEditor() {
+  sourceEditor?.dispose();
+  sourceEditor = undefined;
   editor.hidden = true;
   canvas.inert = false;
 }
@@ -106,7 +110,7 @@ function draw(id = active, move = false) {
 function discardSafe() {
   return (
     !editing &&
-    (editor.hidden || ($("source").value === current()[2] && $("name").value === current()[1]))
+    (editor.hidden || (sourceEditor.getValue() === current()[2] && $("name").value === current()[1]))
   );
 }
 function discard() {
@@ -124,11 +128,24 @@ function toggle() {
   }
   canvas.inert = true;
   editor.hidden = false;
-  $("source").value = current()[2];
+  sourceEditor = mount($("source"), current()[2], {
+    replica,
+    id: active,
+    feedback: $("feedback"),
+    jump({ id, offset }) {
+      if (busy || !discard()) return;
+      hideEditor();
+      draw(id);
+      toggle();
+      const pos = sourceEditor.getModel().getPositionAt(offset);
+      sourceEditor.setPosition(pos);
+      sourceEditor.revealPositionInCenter(pos);
+    },
+  });
   $("name").value = current()[1];
   $("identity").textContent =
     "Module: " + (moduleName(current()[1]) ?? "use a simple name") + " · ID: " + active;
-  $("source").focus();
+  sourceEditor.focus();
 }
 async function commit(ops, id = active) {
   document.querySelector("main").inert = true;
@@ -147,7 +164,7 @@ $("apply").onclick = () =>
   run(() =>
     commit([
       ["rename", active, $("name").value],
-      ["source", active, $("source").value],
+      ["source", active, sourceEditor.getValue()],
     ]),
   );
 $("remove").onclick = () =>
@@ -193,6 +210,7 @@ document.addEventListener("keydown", (event) => {
     toggle();
     return;
   }
+  if (event.defaultPrevented) return;
   if (event.key === "Escape" && !editor.hidden) return toggle();
   if (!editor.hidden) return;
   if (event.target === $("entry") && event.key === "Escape") {
@@ -305,7 +323,9 @@ if (token)
     )
       return;
     run(async () => {
-      if (await replica.refresh(() => !editing && document.activeElement !== $("entry")))
+      if (
+        await replica.refresh(() => editor.hidden && !editing && document.activeElement !== $("entry"))
+      )
         draw(active, document.activeElement?.tagName === "TD");
     });
   }, 1500);

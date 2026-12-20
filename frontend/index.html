@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Rag · Workbook</title>
+    <link rel="stylesheet" href="/vendor/editor/editor.css" />
     <link rel="stylesheet" href="/frontend/style.css" />
     <script type="importmap" nonce="rag-imports">
       {
@@ -52,12 +53,8 @@
             <strong>View source</strong><button id="close" aria-label="Close source">×</button>
           </div>
           <input id="name" autocomplete="off" spellcheck="false" aria-label="View name" maxlength="80" />
-          <textarea
-            id="source"
-            spellcheck="false"
-            aria-label="Source code"
-            autocomplete="off"
-          ></textarea>
+          <div id="source"></div>
+          <div id="feedback" role="status"></div>
           <div class="heading">
             <button id="remove">Remove view</button
             ><button class="primary" id="apply">Apply source</button>

@@ -16,7 +16,7 @@ test -d ../sink || git clone https://github.com/evan-a-w/sink.git ../sink
 test -d ../stag-stdlib || git clone https://github.com/evan-a-w/stag-stdlib.git ../stag-stdlib
 test -d ../stag-web || git clone https://github.com/evan-a-w/stag-web.git ../stag-web
 (cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
-nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c make serve
+nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c sh -ec 'npm ci --ignore-scripts && make serve'
 ```
 
 Open **http://127.0.0.1:8080** for an in-memory local workbook. To run a
@@ -66,6 +66,30 @@ defined by formulas are read-only. Clear entered cells before deleting their
 grid or replacing them with source formulas. An invalid change leaves the
 previous workbook intact.
 
+### Source editor
+
+Monaco loads Stag’s TextMate grammar from the local build. Press Ctrl+Space
+for completions, or type `Orders.` or `Orders.Invoice.`. F12 or Cmd/Ctrl-click
+on a binding or source-defined cell jumps to its definition. Switching views
+asks before discarding a draft. Syntax and reference checks work offline.
+
+For optional type diagnostics and hover in shared sessions, build the Stag
+CLI and launch Rag with its path. From the Rag checkout after the quick start
+
+```sh
+(cd ../stag && nix develop -c dune build bin/stag/main.exe)
+RAG_LSP="$PWD/../stag/_build/default/bin/stag/main.exe" node backend/main.mjs
+```
+
+Use the private session link. Rag sends the server a type-only representation
+of the draft workbook’s calculation graph. It contains operations, operand
+indices and primitive types. The server generates a temporary Stag document
+in memory for each check. The language server sees generated names and
+placeholder literals. These checks are advisory, cover up to 2,048 graph
+nodes and do not validate layout or extend the expression language.
+Browser-only workbooks never call this service. Applying an edit in a shared
+session still sends that edit to the server.
+
 The live editor parses a **limited subset** in [core/source.mjs](core/source.mjs).
 It accepts quoted text, booleans, signed 64-bit integers, `input`, names, `Int.add`, `Int.sub`,
 `Int.mul`, `Int.div`, cell references, `hbox`, `vbox` and `cells`. The Stag
@@ -88,8 +112,7 @@ is a separate path for trusted Stag files.
 
 The server keeps state in memory unless configured for [encrypted disk
 storage](docs/state.md). The server appends encrypted changes to a log. A separate
-process periodically replaces the portable `.rag` document. Run
-`npm ci --ignore-scripts` before using server persistence. The running app sees plaintext. Use test data until
+process periodically replaces the portable `.rag` document. The running app sees plaintext. Use test data until
 the design has had security review. There is no protection against a
 compromised host or replacing a complete file with an old authentic copy.
 
@@ -151,8 +174,8 @@ Use sibling checkouts as above. Tests use Node 24. Run
 make check
 make test
 nix develop ../stag -c make native
-make web
 npm ci --ignore-scripts
+make web
 npm test
 npx playwright install chromium
 npm run browser
@@ -160,4 +183,4 @@ npm run browser
 
 The test target runs the interpreter and JavaScript suites. Native tests
 require Clang. Make stages the Sink sources in ignored `vendor/sink/`.
-Override `SINK`, `STDLIB`, `STAG_WEB` or `STAG_BUILD` for alternate checkouts.
+Override `SINK`, `STDLIB`, `STAG_WEB`, `STAG_ROOT` or `STAG_BUILD` for alternate checkouts.

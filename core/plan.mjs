@@ -8,13 +8,17 @@ const position = (view, grid, ref) => key(view, grid, ref);
 // Lower the whole workbook at once so view boundaries do not affect
 // dependencies. Source-owned cells can only be edited through input slots.
 export function compile(book) {
+  return compileViews(viewsOf(book));
+}
+
+export function compileViews(sources, trace) {
   const definitions = new Map(),
     cells = new Map(),
     overrides = new Set(),
     modules = new Map(),
     byId = new Map();
   const views = [];
-  for (const [id, title, source, edits] of viewsOf(book)) {
+  for (const [id, title, source, edits] of sources) {
     const { names, grids, root } = parseView(source);
     const view = { id, title, root, grids: [...grids.keys()] };
     views.push(view);
@@ -40,9 +44,9 @@ export function compile(book) {
       if (entry) {
         check(!overrides.has(entry.slot), "Only one edit location per input is allowed");
         overrides.add(entry.slot);
-        definitions.set(entry.slot, { id, grid, x: parseEntry(raw) });
+        definitions.set(entry.slot, { id, grid, edited: true, x: parseEntry(raw) });
       } else {
-        cells.set(k, { id, grid, ref, x: parseEntry(raw), locked: false });
+        cells.set(k, { id, grid, ref, edited: true, x: parseEntry(raw), locked: false });
       }
     }
   }
@@ -81,6 +85,17 @@ export function compile(book) {
     return node;
   }
   function lower(x, entry, depth) {
+    if (!trace) return lowerExpression(x, entry, depth);
+    try {
+      const node = lowerExpression(x, entry, depth);
+      if (!entry.edited) trace(entry.id, x, Number(node));
+      return node;
+    } catch (error) {
+      error.location ??= { id: entry.id, edited: entry.edited, start: x.start, end: x.end };
+      throw error;
+    }
+  }
+  function lowerExpression(x, entry, depth) {
     check(depth < 128, "Dependency chain too deep");
     if ("literal" in x) return literal(x.literal);
     if ("input" in x) return literal(x.input);
@@ -113,6 +128,8 @@ export function compile(book) {
     })),
     outputs,
     indices,
+    instructions,
+    values,
     message: JSON.stringify(request),
   };
 }
