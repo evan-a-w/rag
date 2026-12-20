@@ -3,6 +3,9 @@
 import { check, address, id } from "./schema.mjs";
 
 export const blank = 'let view = cells "Sheet" []';
+export const initialViews = (withExample = false) =>
+  withExample ? example() : [["sheet1", "Sheet1", blank, []]];
+
 export const sample = `let price = input 12
 let count = input 3
 let amount = Int.mul price count

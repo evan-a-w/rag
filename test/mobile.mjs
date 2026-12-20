@@ -70,7 +70,7 @@ for (const [sealed, direct] of [[false, false], [true, false], [false, true]])
       const root = await mkdtemp(join(tmpdir(), "rag-mobile-"));
       t.after(() => rm(root, { recursive: true, force: true }));
       const path = join(root, "shared.rag");
-      const server = await start({ relayFile: sealed ? path : null, direct });
+      const server = await start({ relayFile: sealed ? path : null, direct, withExample: true });
       if (direct) assert.equal(server.url, server.origin);
       t.after(server.close);
       const b = await (process.env.WEBKIT ? webkit : chromium).launch();

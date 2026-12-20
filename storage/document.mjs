@@ -7,12 +7,13 @@ import { compile } from "../core/plan.mjs";
 
 // Publish only a complete, flushed file. Creation uses link for atomic
 // no-replace semantics, even when two servers start for the first time.
-export async function publish(path, bytes, replace = false) {
+export async function publish(path, bytes, replace = false, mode = 0o600) {
   const temp = path + "." + randomUUID() + ".tmp";
   const file = await open(temp, "wx", 0o600);
   try {
     try {
       await file.writeFile(bytes);
+      if (mode !== 0o600) await file.chmod(mode);
       await file.sync();
     } finally {
       await file.close();

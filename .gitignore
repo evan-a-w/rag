@@ -19,6 +19,11 @@ node_modules/
 *.sqlite
 *.sqlite-*
 *.rag-key
+*.rga
+*.key
+*.recovery
+*.rag.log.archive.lock
+/archive/build.json
 .env
 .env.*
 /playwright-report/

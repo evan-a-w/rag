@@ -7,7 +7,7 @@ import { inspect } from "./language.mjs";
 import { calculator } from "./calculator.mjs";
 import { create, limit } from "../core/book.mjs";
 import { session } from "../core/session.mjs";
-import { example } from "../core/source.mjs";
+import { initialViews } from "../core/source.mjs";
 
 import { relay } from "./relay.mjs";
 import { assets } from "../frontend/assets.mjs";
@@ -20,6 +20,7 @@ export async function start({
   publicOrigin,
   relayFile,
   direct = false,
+  withExample = false,
   token = randomBytes(32).toString("hex"),
 } = {}) {
   if (
@@ -35,7 +36,7 @@ export async function start({
   let authority;
   try {
     if (!relayFile)
-      authority = await session(disk?.book ?? (await create(example())), worker.evaluate, disk?.save);
+      authority = await session(disk?.book ?? (await create(initialViews(withExample))), worker.evaluate, disk?.save);
   } catch (err) {
     worker?.close();
     await disk?.close();
@@ -122,7 +123,9 @@ export async function start({
       const content = await readFile(new URL("../" + file, import.meta.url));
       if (mime !== "text/html") return send(200, content, mime);
       const html = content.toString().replace("rag-imports", nonce);
-      send(200, direct ? html.replace("<!-- rag-mode -->", '<meta name="rag-direct">') : html, mime);
+      const mode = (direct ? '<meta name="rag-direct">' : "") +
+        (withExample ? '<meta name="rag-example">' : "");
+      send(200, html.replace("<!-- rag-mode -->", mode), mime);
     } catch (err) {
       if (req.url === "/language") return send(503, "Stag language server unavailable");
       if (req.url !== "/sync") return send(500, "Unable to load application");
@@ -150,6 +153,10 @@ export async function start({
 }
 
 if (import.meta.main) {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 1 || args[0] !== "example"))
+    throw new Error("Usage: rag [example]");
+  const withExample = args[0] === "example";
   let disk,
     managed = false;
   if (
@@ -157,6 +164,8 @@ if (import.meta.main) {
     (process.env.RAG_FILE || process.env.RAG_KEY_FILE || process.env.RAG_IMPORT)
   )
     throw new Error("Relay mode cannot use server decryption or imports");
+  if (process.env.RAG_OUTBOX && (!process.env.RAG_FILE || !process.env.RAG_RECOVERY_FILE))
+    throw new Error("Archive requires RAG_FILE and RAG_RECOVERY_FILE");
   if (process.env.RAG_IMPORT && !process.env.RAG_FILE)
     throw new Error("RAG_IMPORT needs a new RAG_FILE");
   if (process.env.RAG_FILE) {
@@ -165,9 +174,10 @@ if (import.meta.main) {
     const { openDisk } = await import("../storage/disk.mjs");
     const { interval } = await import("../storage/snapshot.mjs");
     managed = interval() > 0;
-    disk = await openDisk(path, password, await create(example()), process.env.RAG_IMPORT);
+    disk = await openDisk(path, password, await create(initialViews(withExample)), process.env.RAG_IMPORT);
   }
   const service = await start({
+    withExample,
     port: Number(process.env.PORT ?? 8080),
     mode: process.env.BACKEND,
     relayFile: process.env.RAG_RELAY_FILE,
@@ -183,24 +193,32 @@ if (import.meta.main) {
     console.log("Shared workbook (keep link private)", service.url);
     console.log("Browser-only workbook", service.origin);
   }
-  let child, retry,
-    stopping = false;
-  function startReader() {
-    child = fork(new URL("../storage/snapshot.mjs", import.meta.url), ["--managed"]);
-    child.on("error", (err) => console.error("Snapshot process error", err.message));
-    child.once("close", () => {
-      if (stopping) return;
-      console.error("Snapshot reader stopped. Retrying in 5 seconds. Edits still append to the log.");
-      retry = setTimeout(startReader, 5000);
+  let stopping = false;
+  const readers = [];
+  function supervise(name, path) {
+    let child, retry;
+    function launch() {
+      child = fork(new URL(path, import.meta.url), ["--managed"]);
+      child.on("error", (err) => console.error(name, "reader error", err.message));
+      child.once("close", () => {
+        if (stopping) return;
+        console.error(name, "reader stopped. Retrying in 5 seconds. Edits still append to the log.");
+        retry = setTimeout(() => { if (!stopping) launch(); }, 5000);
+      });
+    }
+    launch();
+    readers.push(() => {
+      clearTimeout(retry);
+      if (child.connected) child.send("stop");
     });
   }
-  if (managed) startReader();
+  if (managed) supervise("Snapshot", "../storage/snapshot.mjs");
+  if (process.env.RAG_OUTBOX) supervise("Archive", "../archive/reader.mjs");
   async function stop() {
     if (stopping) return;
     stopping = true;
-    clearTimeout(retry);
     await service.close();
-    if (child?.connected) child.send("stop");
+    for (const stopReader of readers) stopReader();
   }
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

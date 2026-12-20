@@ -272,8 +272,8 @@ test(
       assert.equal(res.status, 200);
     }
     const book = (await (await fetch(url.origin + "/sync", { headers })).json()).snapshot;
-    const first = await change(book, [["rename", "overview", "First"]]);
-    const last = await change(first.next, [["rename", "overview", "Last"]]);
+    const first = await change(book, [["rename", "sheet1", "First"]]);
+    const last = await change(first.next, [["rename", "sheet1", "Last"]]);
     const published = (async () => {
       for await (const event of watch(root, { signal: t.signal })) {
         if (event.filename === "book.rag" && event.eventType === "rename") return;

@@ -100,7 +100,7 @@ Use a new path or seed it with a copy of an encrypted snapshot exported
 through Files. Avoid paths managed by the normal server and its log.
 Open the private link on your first device before sharing it. Choose a
 strong unique passphrase and use it on every device. A new file starts
-with the example workbook. There is no passphrase recovery.
+with a blank grid. There is no passphrase recovery.
 
 This mode disables server calculation, shared plaintext sync and Stag LSP.
 Every successful upload replaces the complete encrypted document, with a
