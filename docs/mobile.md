@@ -19,15 +19,15 @@ only. For example, on NixOS with interface `wt0` use
 `networking.firewall.interfaces.wt0.allowedTCPPorts = [ 8443 ];`.
 No public port forwarding is required.
 
-In the Rag checkout after [the initial compiler setup](../README.md), build
+In the Rag checkout after [enabling flakes](../README.md), build
 the app and create a stable random access token **once**. Protect this file
 and keep it separate from the workbook. Regenerating it invalidates old links
 and saved connections.
 
 ```sh
-make web
+nix build
 mkdir -p "$HOME/.config/rag" "$HOME/.local/share/rag"
-node --input-type=module <<'JS'
+nix develop -c node --input-type=module <<'JS'
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 writeFileSync(process.env.HOME + "/.config/rag/session", randomBytes(32).toString("hex"), {flag:"wx",mode:0o600});
@@ -42,7 +42,7 @@ set the extra variable in the next section **before** starting Node.
 export RAG_PRIVATE_IP=100.64.0.10
 export RAG_ORIGIN="https://$RAG_PRIVATE_IP:8443"
 export RAG_SESSION_FILE="$HOME/.config/rag/session"
-node backend/main.mjs
+./result/bin/rag
 ```
 
 Node continues listening only on 127.0.0.1 port 8080. The server accepts

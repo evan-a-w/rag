@@ -8,22 +8,20 @@ and an optional encrypted relay.
 
 ## Quick start on Apple Silicon or Linux
 
-Install [Nix](https://nixos.org/download/) and Git. From the Rag checkout,
-reuse sibling clones from Vision if you already have them.
+Install [Nix](https://nixos.org/download/). All inputs are public. Enable
+flakes if necessary, then run
 
 ```sh
 export NIX_CONFIG='experimental-features = nix-command flakes'
-test -d ../stag || git clone https://github.com/evan-a-w/stag.git ../stag
-test -d ../sink || git clone https://github.com/evan-a-w/sink.git ../sink
-test -d ../stag-stdlib || git clone https://github.com/evan-a-w/stag-stdlib.git ../stag-stdlib
-test -d ../stag-web || git clone https://github.com/evan-a-w/stag-web.git ../stag-web
-(cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
-nix shell nixpkgs#gnumake nixpkgs#nodejs_24 -c make serve
+nix run github:evan-a-w/rag
 ```
 
-The web build runs `npm ci --ignore-scripts` automatically on first use,
-when `package.json` or `package-lock.json` changes, or after you remove
-`node_modules`. After pulling updates, just run `make serve` again.
+From a Rag checkout, use `nix run .` instead. Nix fetches the revisions in
+`flake.lock`, builds the Stag compiler and packages Rag with Node 24, the
+editor and both JavaScript and native workers. The first build can take a
+while. Subsequent runs reuse the build. No sibling clones or manual npm
+install are required. To keep a local executable, run `nix build` and
+start `./result/bin/rag`.
 
 Open **http://127.0.0.1:8080** for an in-memory local workbook. To run a
 shared workbook open the private link printed by the server in two tabs.
@@ -34,9 +32,9 @@ server gets a fresh workbook unless you supply `RAG_FILE` or use the
 [encrypted relay](docs/mobile.md). Encrypted
 downloads work independently of server storage.
 
-The first compiler build can take a
-while. Tested on Linux with Stag `355ac33a` and Sink `805a1bf`. The compiler
-flake supports Apple Silicon. On Intel Macs use a Linux VM.
+The flake targets x86-64 and ARM64 Linux and Apple Silicon. Tested on
+x86-64 Linux. On Intel Macs use a Linux VM. Keep secrets and workbook files
+outside the flake. Nix store paths are readable by local users.
 
 ## Try the web editor
 
@@ -100,12 +98,10 @@ for completions, or type `Orders.` or `Orders.Invoice.`. F12 or Cmd/Ctrl-click
 on a binding or source-defined cell jumps to its definition. Switching views
 asks before discarding a draft. Syntax and reference checks work offline.
 
-For optional type diagnostics and hover in shared sessions, build the Stag
-CLI and launch Rag with its path. From the Rag checkout after the quick start
+For optional type diagnostics and hover in shared sessions, run from the Rag checkout
 
 ```sh
-(cd ../stag && nix develop -c dune build bin/stag/main.exe)
-RAG_LSP="$PWD/../stag/_build/default/bin/stag/main.exe" node backend/main.mjs
+RAG_LSP="$(nix build .#compiler --no-link --print-out-paths)/bin/stag" nix run .
 ```
 
 Use the private session link. Rag sends the server a type-only representation
@@ -145,11 +141,10 @@ compromised host or replacing a complete file with an old authentic copy.
 
 ## Deployment options
 
-With Node 24 and Make available, `make web` builds browser and JS worker
-modules. Run `node backend/main.mjs` with `BACKEND=js` (default),
-`BACKEND=interpreted` or `BACKEND=native`. Build the native worker with
-`nix develop ../stag -c make worker-native`. Node hosts loopback HTTP and
-storage in all three cases. For browser-only hosting, run `make static` and
+Use `BACKEND=native nix run .` for the compiled worker. JavaScript is the
+default. For the interpreter, use `nix develop -c env BACKEND=interpreted make serve`
+from a checkout so Stag can read the project sources. Node hosts loopback HTTP and
+storage in all three cases. For browser-only hosting, run `nix develop -c make static` and
 serve just `dist/` at the root of a trusted HTTPS or localhost origin.
 
 ## Terminal example and compiled Stag macro
@@ -194,19 +189,27 @@ Stag calculator and macro library. [frontend/](frontend) contains the editor,
 grid and replica. [backend/](backend) owns the loopback server and worker.
 [storage/](storage) handles documents, the append-only log and the snapshot process.
 
-Use sibling checkouts as above. Tests use Node 24. Run
+From the checkout, use the pinned development shell
 
 ```sh
-(cd ../stag && nix develop -c dune build bin/stag_build/main.exe)
-make check
-make test
-nix develop ../stag -c make native
+nix develop
+make check test native
 make web
 npm test
 npx playwright install chromium
 npm run browser
 npm run mobile
 ```
+
+Run `make serve` in the shell for local edits. Make runs `npm ci --ignore-scripts`
+when dependencies change. With sibling clones you can also use Make directly
+with Node 24, Make and a built Stag compiler in `../stag`.
+
+To work against local Sink changes, use `nix develop --override-input sink path:../sink`.
+To advance one pin, run `nix flake update sink` (or `stag`, `stdlib`, `web`).
+After changing the npm lockfile, update `npmDepsHash` in `flake.nix` using
+`nix run nixpkgs#prefetch-npm-deps -- package-lock.json`. Run `nix flake check`
+before committing the updated pins.
 
 The test target runs the interpreter and JavaScript suites. Native tests
 require Clang. Make stages the Sink sources in ignored `vendor/sink/`.

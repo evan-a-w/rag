@@ -11,13 +11,13 @@
     "browser": "node --test test/browser.mjs"
   },
   "devDependencies": {
-    "playwright": "1.63.0"
-  },
-  "dependencies": {
     "esbuild": "0.28.2",
-    "fs-native-extensions": "1.6.0",
     "monaco-editor": "0.58.0",
+    "playwright": "1.63.0",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.4.1"
+  },
+  "dependencies": {
+    "fs-native-extensions": "1.6.0"
   }
 }

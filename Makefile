@@ -12,8 +12,8 @@ check: deps
 
 deps:
 	mkdir -p vendor/sink vendor/serialization
-	cp $(STDLIB)/serialization/stag $(STDLIB)/serialization/*.stag $(STDLIB)/serialization/*.stagi vendor/serialization/
-	cp $(SINK)/stag $(SINK)/*.stag $(SINK)/*.stagi vendor/sink/
+	cp -f $(STDLIB)/serialization/stag $(STDLIB)/serialization/*.stag $(STDLIB)/serialization/*.stagi vendor/serialization/
+	cp -f $(SINK)/stag $(SINK)/*.stag $(SINK)/*.stagi vendor/sink/
 
 test: deps
 	$(STAG_BUILD) test rag_test
@@ -30,7 +30,7 @@ node_modules/.rag-installed: package.json package-lock.json
 local-web: deps node_modules/.rag-installed
 	STAG_ROOT="$(STAG_ROOT)" node frontend/editor/build.mjs
 	mkdir -p vendor/web
-	cp $(STAG_WEB)/web/browser-host.mjs vendor/web/
+	cp -f $(STAG_WEB)/web/browser-host.mjs vendor/web/
 	$(STAG_BUILD) compile local_engine --target=js -o frontend/local/engine.mjs
 	node frontend/assets.mjs --worker
 
